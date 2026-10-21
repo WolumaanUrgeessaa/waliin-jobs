@@ -4,6 +4,7 @@ import { env } from '../config/env.js';
 import { logger } from './logger.js';
 
 let client: RedisClientType | null = null;
+let connecting: Promise<void> | null = null;
 
 export function getRedisClient(): RedisClientType {
   if (!client) {
@@ -17,9 +18,16 @@ export function getRedisClient(): RedisClientType {
 
 export async function ensureRedisConnected(): Promise<void> {
   const c = getRedisClient();
-  if (!c.isOpen) {
-    await c.connect();
+  if (c.isOpen) return;
+  if (!connecting) {
+    connecting = c
+      .connect()
+      .then(() => undefined)
+      .finally(() => {
+        connecting = null;
+      });
   }
+  await connecting;
 }
 
 export async function closeRedis(): Promise<void> {

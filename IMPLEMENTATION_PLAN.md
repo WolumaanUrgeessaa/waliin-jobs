@@ -68,16 +68,16 @@ Goal: clean install, migrations, seed, lint/typecheck/build pass; runnable API +
 
 ## Phase 3 — Admin and moderation
 
-- [ ] 3.1 Auth endpoints: `POST /api/v1/admin/auth/login` (rate-limited, throttled), `POST .../logout`; HttpOnly/Secure/SameSite session cookie backed by Redis; Argon2id password hashing (documented fallback if native build unavailable); CSRF protection.
-- [ ] 3.2 Server-side authorization middleware: roles `ADMIN`, `EDITOR`; least privilege; every admin route protected (not just hidden in UI).
-- [ ] 3.3 `GET /api/v1/admin/dashboard` — counts (active/expired/pending/flagged), latest imports, failed sources, freshness.
-- [ ] 3.4 Sources management: `GET/POST/PATCH /api/v1/admin/sources`, `POST .../:id/test`, `POST .../:id/run` (enqueue, returns run ID).
-- [ ] 3.5 Jobs moderation: `GET/PATCH /api/v1/admin/jobs`, `POST .../:id/approve|reject|merge`; review workflow honors §7.1 statuses.
-- [ ] 3.6 Import runs: `GET /api/v1/admin/import-runs` (filters), `GET .../:id`.
-- [ ] 3.7 Taxonomy CRUD: categories + locations; `GET /api/v1/admin/audit-logs`; admin users management (`/admin/users`).
-- [ ] 3.8 Audit log writes for security-sensitive and moderation actions (safe metadata, minimized IP).
-- [ ] 3.9 Admin UI pages: `/admin`, `/admin/sources`, `/admin/jobs`, `/admin/import-runs`, `/admin/categories`, `/admin/locations`, `/admin/users`, `/admin/audit`.
-- [ ] 3.10 **Gate:** API integration tests prove unauthorized requests blocked (401/403), validation errors, login throttling, role restrictions; admin workflow tested end-to-end.
+- [x] 3.1 Auth endpoints: `POST /api/v1/admin/auth/login` (10/15min per-IP throttle), `POST .../logout`, `GET .../me`; HttpOnly/SameSite=Lax session cookie (Secure in production) backed by Redis (12h sliding TTL); Argon2id password hashing; CSRF via non-HttpOnly `wj_csrf` cookie + `x-csrf-token` header (timing-safe compare) on all state-changing admin methods.
+- [x] 3.2 Server-side authorization middleware (`requireAuth` + `requireRole`): roles `ADMIN`, `EDITOR`; every `/api/v1/admin/*` route (except login) requires session; user management + audit logs ADMIN-only; session re-checked against DB `isActive` on every request.
+- [x] 3.3 `GET /api/v1/admin/dashboard` � review-status + lifecycle counts, enabled/failing sources, latest imports, freshness (active posted last 7d, last import at).
+- [x] 3.4 Sources management: `GET/POST/PATCH /api/v1/admin/sources` (list excludes integrationConfig), `POST .../:id/test` (10s-timeout reachability), `POST .../:id/run` (creates ImportRun; enqueues BullMQ only when JOB_COLLECTION_ENABLED; requires enabled + PERMITTED).
+- [x] 3.5 Jobs moderation: `GET/PATCH /api/v1/admin/jobs` (+ detail), `POST .../:id/approve|reject|merge` honoring �7.1 statuses (approve from PENDING/FLAGGED only; reject stores reason in audit; merge upserts JobDuplicateCandidate MERGED + archives secondary in a transaction).
+- [x] 3.6 Import runs: `GET /api/v1/admin/import-runs` (sourceId/status filters + pagination), `GET .../:id` (source + trigger user).
+- [x] 3.7 Taxonomy CRUD: categories + locations (`/api/v1/admin/taxonomy/...`, delete = deactivate); `GET /api/v1/admin/audit-logs` (filters + pagination); admin users management `/api/v1/admin/users` (create/patch; no password hashes in responses; self-demotion/deactivation blocked).
+- [x] 3.8 Audit log writes for login success/failure, logout, source create/update/test/run, job approve/reject/merge/update, taxonomy changes, user create/update � safe metadata (field names, reasons) + salted-hash IP only.
+- [x] 3.9 Admin UI pages: `/admin/login`, `/admin` (dashboard), `/admin/jobs` (+ `/admin/jobs/[id]` edit), `/admin/sources`, `/admin/import-runs`, `/admin/categories`, `/admin/locations`, `/admin/users`, `/admin/audit` � session-checked panel layout with nav + sign-out.
+- [x] 3.10 **Gate:** backend tests **42/42** (17 new admin integration tests: 401 unauthenticated, 401 bad creds, /me, 403 CSRF, 403 EDITOR?users/audit, SELF_LOCKOUT, dashboard, sources create/patch/list, SOURCE_NOT_PERMITTED run block, job list/approve/409 re-approve, job PATCH, import-runs, taxonomy CRUD, user create + audit visibility, logout?401, login throttle?429); backend lint/typecheck/build green; frontend lint/typecheck/build green; runtime smoke: login 200 + CSRF cookie set, dashboard/sources/jobs 200 with session, all 9 admin pages serve 200.
 
 ## Phase 4 — Ingestion core
 
@@ -136,3 +136,4 @@ Goal: clean install, migrations, seed, lint/typecheck/build pass; runnable API +
 | 2026-10-21 | Phase 1.13–1.15 | BullMQ queues + worker entrypoint verified. Gates: eslint ✅, tsc ✅, vitest **12/12 pass** (env 7, health 4, seed 1 idempotent), build ✅, compiled server smoke `/health/live` `/health/ready` `/api/v1` all 200, worker starts/stops cleanly. **Phase 1 complete.** |
 | 2026-10-21 | Phase 2.1–2.2 | Public API shipped: jobSearchService (FTS, filters, deterministic pagination, 3 sort modes), jobs list/detail, categories, locations, sources/public, contact (+honeypot). FTS/region-city index migration applied. Test bug fixed (fixture helper omitted employmentType). Backend tests 25/25 green; lint/typecheck/build green; committed `f5403fb`. |
 | 2026-10-21 | Phase 2.3–2.8 | Frontend: Next.js 16.4 + React 19 + Tailwind 4 with brand theme; all public pages, SEO (metadata/canonical/sitemap/robots/JSON-LD), a11y basics, brand assets wired. Fixed: PageProps typed-route coupling (explicit param types), readonly tuple types, cacheComponents vs force-dynamic (disabled cacheComponents), sitemap made request-time. Gates: lint ✅ tsc ✅ build ✅; runtime smoke all routes 200 (demo slug junior-software-developer-fd0d4c; JSON-LD/apply/demo-badge present; sitemap 42 URLs). **Phase 2 complete.** |
+| 2026-10-21 | Phase 3.1–3.10 | Admin auth + moderation shipped: Redis sessions (12h sliding), Argon2id login w/ 10-per-15min throttle, CSRF double-submit cookie, requireAuth/requireRole middleware, audit logging (hashed IP), dashboard/sources/jobs/import-runs/taxonomy/users/audit-logs endpoints, full admin UI (login + 9 panel pages). New test file admin.test.ts (17 tests). Backend 42/42 ✅ lint/typecheck/build ✅; frontend lint/typecheck/build ✅; runtime smoke: login+CSRF+dashboard/sources/jobs 200, all admin pages 200. **Phase 3 complete.** |
