@@ -1,0 +1,136 @@
+# Waliin-Jobs — Implementation Plan
+
+Source of truth: `Docs/Proposal/Waliin-Jobs_Implementation_Proposal_v1.00.docx` (Version 2.0, 21 October 2026).
+This file tracks execution of that proposal. Update checkboxes as tasks are **actually implemented and verified** — never mark a task done without running its gate.
+
+## Status legend
+
+- `[ ]` pending
+- `[x]` done (implemented + gate executed)
+- `[!]` blocked (reason recorded in Progress Log)
+
+## Owner-approved deviations from the proposal
+
+| # | Proposal rule | Approved decision | Notes |
+|---|---|---|---|
+| D1 | §19 Repository boundary: two separate Git repositories | **One Git repository at project root with `frontend/` and `backend/` folders** | Each folder keeps its own `package.json` and is fully independent; **no root package/workspace**. Frontend communicates only over the HTTP API (never PostgreSQL/Redis directly, never importing backend source). |
+
+## Environment (inspected Phase 0, 21 Oct 2026)
+
+- Windows, Node 22.14.0, npm 11.2.0, git 2.49, Docker Desktop 29.5.2 (daemon must be started), no local Postgres/Redis.
+- Ports 5432/6379 free. Project root contained only `Docs/` (no existing code overwritten).
+- Brand assets: `Docs/Resource Master/Brand Master/` (icon 264×266, logos 1536×1024 incl. transparent variants; deep blue + orange palette; tagline "Better Jobs • Brighter Futures").
+
+## Quality gates (run every phase, in `backend/` and `frontend/`)
+
+`npm run lint` · `npm run typecheck` · `npm test` · `npm run build` · clean-DB migration + seed.
+Report exact commands and real outputs. Never claim unrun tests passed.
+
+---
+
+## Phase 0 — Workspace inspection ✅
+
+- [x] Inspect root, tooling, services, existing files; document assumptions (this file, "Environment" section).
+- [x] Extract and read full proposal; capture task plan and acceptance criteria below.
+- [x] Confirm decisions with project owner: repo layout (D1), Docker Compose infrastructure, continuous cadence with per-task reports.
+- [x] This plan created at project root.
+
+## Phase 1 — Foundation
+
+Goal: clean install, migrations, seed, lint/typecheck/build pass; runnable API + worker skeleton.
+
+- [x] 1.1 `git init` at root, `.gitignore` (ignores `.env*`, `node_modules`, build output), initial commit hygiene.
+- [x] 1.2 Root `README.md`: how to run both folders, commands, architecture summary, deviation D1.
+- [x] 1.3 `docker-compose.yml` at root: PostgreSQL 17 + Redis 7 with healthchecks and named volumes; start Docker Desktop and verify connectivity. *(Note: Postgres mapped to host port **5433** because 5432 was occupied by an unrelated project's container.)*
+- [x] 1.4 `.env.example` (root-level copy guidance per §12): all variables from proposal §12 with placeholders only; `JOB_COLLECTION_ENABLED=false`, `TELEGRAM_PUBLISHING_ENABLED=false` defaults.
+- [x] 1.5 `backend/` scaffold: Node + Express + TypeScript (ESM/NodeNext; Prisma 7 requires ESM), ESLint + Prettier, scripts (`dev`, `build`, `start`, `worker`, `lint`, `typecheck`, `test`).
+- [x] 1.6 Environment validation with Zod (fail fast on missing/invalid config; production rejects placeholder secrets; never log secrets).
+- [x] 1.7 Structured logging with request IDs (pino + pino-http; Authorization/Cookie/password/token redacted).
+- [x] 1.8 `GET /health/live` and `GET /health/ready` (DB + Redis checks, no infrastructure details/secrets leaked).
+- [x] 1.9 Centralized error handling + consistent JSON responses, `/api/v1` prefix, global API rate limit.
+- [x] 1.10 Prisma schema — proposal §7 models + §9.6 `TelegramPublication`/`TelegramChannel`. UUID ids, timestamps, indexes, unique constraints (email, job slug, `sourceId+sourceExternalId`, ordered duplicate pair, publication idempotency key + `channelId+jobId`).
+- [x] 1.11 Migration applied to clean database via Prisma migrate (`20261021091330_init`).
+- [x] 1.12 Seed script: 8 clearly-labeled demo jobs (`isDemo`, "DEMO RECORD" descriptions), 12 categories, 7 regions + 8 cities, disabled demo source (PENDING_REVIEW), admin bootstrap from `ADMIN_BOOTSTRAP_EMAIL`/`ADMIN_BOOTSTRAP_PASSWORD` (Argon2id). Idempotent (verified by double run in tests).
+- [x] 1.13 Redis client + BullMQ queues (`ingestion`, `telegram-publish`) with a standalone worker entrypoint (`npm run worker`); stub processors until Phase 4/4B.
+- [x] 1.14 Test harness: Vitest + Supertest — 12 tests across env validation, health endpoints, seed/bootstrap.
+- [x] 1.15 **Gate:** `npm install` → `npm run lint` → `npm run typecheck` → `npm test` (12/12 pass) → `npm run build` → migrate + seed on clean DB — all green; compiled server + worker smoke-tested (200 responses / clean startup).
+
+## Phase 2 — Public directory
+
+- [ ] 2.1 `GET /api/v1/jobs`: `q, region, city, category, employmentType, experienceLevel, sourceId, postedWithin, deadlineBefore, sort, page, pageSize`; only `APPROVED` + `ACTIVE`; Zod-validated, capped `pageSize`, stable/deterministic ordering; PostgreSQL full-text search behind a search service interface.
+- [ ] 2.2 `GET /api/v1/jobs/:slugOrId` — detail + source attribution; `GET /api/v1/categories`, `/api/v1/locations`, `/api/v1/sources/public` (names + last-checked only).
+- [ ] 2.3 Frontend scaffold: Next.js App Router + React + TypeScript, brand assets from `Docs/Resource Master/Brand Master` (favicon, header logo, OG image), blue/orange design system, responsive/accessibility baseline.
+- [ ] 2.4 Public pages: `/` (search, quick filters, latest jobs, categories, location shortcuts, freshness note, footer), `/jobs` (pagination, URL-persisted filters, clear-filters, result count), `/jobs/[slug]` (details, dates, status, apply button leaving Waliin-Jobs with clear indicator), `/categories/[slug]`, `/locations/[slug]`.
+- [ ] 2.5 Static pages: `/about`, `/privacy`, `/terms`, `/contact` (server-side validation + abuse protection).
+- [ ] 2.6 Loading/empty/error states; keyboard navigation, visible focus, semantic headings, consistent date format (UTC storage), no flag emojis.
+- [ ] 2.7 SEO: descriptive metadata, canonical URLs, `sitemap.xml`, `robots.txt`, social previews, JobPosting JSON-LD only with accurate fields.
+- [ ] 2.8 **Gate:** seeded demo jobs render; search/filter/pagination unit + API tests pass; frontend lint/typecheck/build pass; mobile-responsive smoke check.
+
+## Phase 3 — Admin and moderation
+
+- [ ] 3.1 Auth endpoints: `POST /api/v1/admin/auth/login` (rate-limited, throttled), `POST .../logout`; HttpOnly/Secure/SameSite session cookie backed by Redis; Argon2id password hashing (documented fallback if native build unavailable); CSRF protection.
+- [ ] 3.2 Server-side authorization middleware: roles `ADMIN`, `EDITOR`; least privilege; every admin route protected (not just hidden in UI).
+- [ ] 3.3 `GET /api/v1/admin/dashboard` — counts (active/expired/pending/flagged), latest imports, failed sources, freshness.
+- [ ] 3.4 Sources management: `GET/POST/PATCH /api/v1/admin/sources`, `POST .../:id/test`, `POST .../:id/run` (enqueue, returns run ID).
+- [ ] 3.5 Jobs moderation: `GET/PATCH /api/v1/admin/jobs`, `POST .../:id/approve|reject|merge`; review workflow honors §7.1 statuses.
+- [ ] 3.6 Import runs: `GET /api/v1/admin/import-runs` (filters), `GET .../:id`.
+- [ ] 3.7 Taxonomy CRUD: categories + locations; `GET /api/v1/admin/audit-logs`; admin users management (`/admin/users`).
+- [ ] 3.8 Audit log writes for security-sensitive and moderation actions (safe metadata, minimized IP).
+- [ ] 3.9 Admin UI pages: `/admin`, `/admin/sources`, `/admin/jobs`, `/admin/import-runs`, `/admin/categories`, `/admin/locations`, `/admin/users`, `/admin/audit`.
+- [ ] 3.10 **Gate:** API integration tests prove unauthorized requests blocked (401/403), validation errors, login throttling, role restrictions; admin workflow tested end-to-end.
+
+## Phase 4 — Ingestion core
+
+- [ ] 4.1 Adapter contract (`validateConfig`, `testConnection`, `fetchListings`, `normalize`) per §8.1.
+- [ ] 4.2 Adapters: API, RSS/Atom, CSV upload, manual admin entry (fixtures-based tests; no live portals).
+- [ ] 4.3 SSRF-safe HTTP client: HTTP/HTTPS only, block localhost/private/link-local/metadata ranges, DNS + redirect validation, timeouts, response-size caps, per-host concurrency, rate limits, safe User-Agent, bounded retries.
+- [ ] 4.4 BullMQ import queue + worker: per-source lock (no overlapping runs), ImportRun record + counters, fetch → validate → normalize → sanitize → upsert by source identity → hash compare → duplicate candidates → freshness/deadline handling → safe error summaries → next-run scheduling with backoff.
+- [ ] 4.5 Deduplication §7.2: `sourceId+sourceExternalId` first, URL canonicalization (tracking params stripped), content hash (title+employer+location+description), fuzzy candidate scoring into `JobDuplicateCandidate` (flag, never destructive auto-merge).
+- [ ] 4.6 Freshness/expiry §8.3: explicit deadline first; configurable policy otherwise; missing source listing → `NEEDS_RECHECK` before any expire/remove; never invent dates.
+- [ ] 4.7 **Gate:** fixture-based import tests (valid, malformed, pagination, timeout, rate-limit, unavailable source, tracking URLs, minor title variants, cross-source duplicates), retry/backoff tests, failure reporting without credential leaks.
+
+## Phase 4B — Telegram auto-publishing
+
+- [ ] 4B.1 `TelegramPublication` + channel config wiring; modes `DISABLED` / `MANUAL_APPROVAL` (default) / `AUTOMATIC` (explicit admin switch only).
+- [ ] 4B.2 Eligibility + idempotency: unique channel+job/version constraint; skip rejected/expired/removed/suspicious/duplicate/incomplete; require safe apply URL + detail URL; **no historical backfill by default**.
+- [ ] 4B.3 Message format §9.4: title, employer, location, type/summary, deadline, source attribution, apply link, detail link; omit missing fields; escape dynamic text; respect message limits.
+- [ ] 4B.4 Worker publishing via official Bot API: BullMQ retries with backoff+jitter, rate-limit respect, capped concurrency, permanent vs transient error classification; record chat ID, message ID, status, attempts, timestamps, sanitized errors.
+- [ ] 4B.5 Admin API (no secrets ever returned): config read/update, connection test, preview, publication history, approve pending, retry failed, enable/disable. Audit-logged + rate-limited.
+- [ ] 4B.6 Admin UI for publishing controls + history.
+- [ ] 4B.7 **Gate:** mocked Bot API tests — success/failure, formatting, rate limits, retries, idempotency, permissions, no token exposure in logs/API/UI, no backfill.
+
+## Phase 5 — Source onboarding
+
+- [ ] 5.1 Document source-onboarding policy/checklist (§18) in `Docs/` (terms URL, robots.txt, method, attribution, approval status recorded per source).
+- [ ] 5.2 Ship with all real candidate sources **disabled** pending owner permission review (Ethiojobs, HaHuJobs, Ethiopian Reporter Jobs, Josad, employer/NGO/public-sector pages).
+- [ ] 5.3 Any enabled source must pass `POST /admin/sources/:id/test` and produce a documented import run.
+- [ ] 5.4 **Gate:** enabled-source registry shows method + permission status + attribution; no source active without recorded review.
+
+## Phase 6 — Hardening
+
+- [ ] 6.1 Security tests: SSRF restrictions, unsafe/`javascript:` URLs, XSS payloads in descriptions, login throttling, unauthorized admin requests, SQLi-style query params rejected.
+- [ ] 6.2 SEO/accessibility/performance pass; sitemap excludes expired/removed; canonical filter handling.
+- [ ] 6.3 Backup + restoration instructions for PostgreSQL (and Redis persistence expectations).
+- [ ] 6.4 Operator runbook (failed sources, expired credentials, migrations, restore, rollback) + Telegram runbook (bot creation, channel admin rights, channel ID, testing, modes, rate limits, recovery, secret rotation).
+- [ ] 6.5 **Gate:** all quality gates green; known limitations documented.
+
+## Phase 7 — Deployment
+
+- [ ] 7.1 Production environment documentation (secrets outside source control; fail-fast validation).
+- [ ] 7.2 Reverse proxy/TLS guidance, health-check endpoints wired for orchestration.
+- [ ] 7.3 Monitoring/logging guidance (structured logs, queue/worker health).
+- [ ] 7.4 Backup and rollback plan documented.
+- [ ] 7.5 Deployment smoke-test checklist (clean setup: install → migrate → seed/bootstrap → test → start).
+- [ ] 7.6 **Gate:** smoke test executed locally against production build with documented commands.
+
+---
+
+## Progress Log
+
+| Date | Phase/Task | Result |
+|---|---|---|
+| 2026-10-21 | Phase 0 | Workspace inspected: root had only `Docs/`; Node 22.14 / npm 11.2 / git 2.49 / Docker Desktop present (daemon off); no Postgres/Redis; proposal extracted; owner decisions D1 + Docker Compose + continuous cadence recorded. |
+| 2026-10-21 | Phase 1.1–1.4 | git repo initialized; `.gitignore`, root `README.md`, `docker-compose.yml` (Postgres 17→host **:5433** due to port conflict with unrelated container, Redis 7→:6379), `.env.example` written; Docker daemon started; both containers healthy (`pg_isready`, `redis-cli ping`). |
+| 2026-10-21 | Phase 1.5–1.9 | Backend scaffolded (Express 5 + TS ESM/NodeNext + Prisma 7 driver adapter). Zod env validation, pino logging with redaction + request IDs, health endpoints, centralized JSON error handler, `/api/v1` prefix, API rate limit. Fixed Prisma-7 interop issues (named imports for argon2/ioredis/pino-http). |
+| 2026-10-21 | Phase 1.10–1.12 | Schema validated; migration `20261021091330_init` applied; seed created 12 categories, 7 regions, 8 cities, 8 labeled demo jobs, disabled demo source, Argon2id admin from env. |
+| 2026-10-21 | Phase 1.13–1.15 | BullMQ queues + worker entrypoint verified. Gates: eslint ✅, tsc ✅, vitest **12/12 pass** (env 7, health 4, seed 1 idempotent), build ✅, compiled server smoke `/health/live` `/health/ready` `/api/v1` all 200, worker starts/stops cleanly. **Phase 1 complete.** |
