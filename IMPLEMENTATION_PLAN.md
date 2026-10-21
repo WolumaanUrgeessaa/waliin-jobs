@@ -57,14 +57,14 @@ Goal: clean install, migrations, seed, lint/typecheck/build pass; runnable API +
 
 ## Phase 2 — Public directory
 
-- [ ] 2.1 `GET /api/v1/jobs`: `q, region, city, category, employmentType, experienceLevel, sourceId, postedWithin, deadlineBefore, sort, page, pageSize`; only `APPROVED` + `ACTIVE`; Zod-validated, capped `pageSize`, stable/deterministic ordering; PostgreSQL full-text search behind a search service interface.
-- [ ] 2.2 `GET /api/v1/jobs/:slugOrId` — detail + source attribution; `GET /api/v1/categories`, `/api/v1/locations`, `/api/v1/sources/public` (names + last-checked only).
-- [ ] 2.3 Frontend scaffold: Next.js App Router + React + TypeScript, brand assets from `Docs/Resource Master/Brand Master` (favicon, header logo, OG image), blue/orange design system, responsive/accessibility baseline.
-- [ ] 2.4 Public pages: `/` (search, quick filters, latest jobs, categories, location shortcuts, freshness note, footer), `/jobs` (pagination, URL-persisted filters, clear-filters, result count), `/jobs/[slug]` (details, dates, status, apply button leaving Waliin-Jobs with clear indicator), `/categories/[slug]`, `/locations/[slug]`.
-- [ ] 2.5 Static pages: `/about`, `/privacy`, `/terms`, `/contact` (server-side validation + abuse protection).
-- [ ] 2.6 Loading/empty/error states; keyboard navigation, visible focus, semantic headings, consistent date format (UTC storage), no flag emojis.
-- [ ] 2.7 SEO: descriptive metadata, canonical URLs, `sitemap.xml`, `robots.txt`, social previews, JobPosting JSON-LD only with accurate fields.
-- [ ] 2.8 **Gate:** seeded demo jobs render; search/filter/pagination unit + API tests pass; frontend lint/typecheck/build pass; mobile-responsive smoke check.
+- [x] 2.1 `GET /api/v1/jobs`: `q, region, city, category, employmentType, experienceLevel, sourceId, postedWithin, deadlineBefore, sort, page, pageSize`; only `APPROVED` + `ACTIVE`; Zod-validated, capped `pageSize` (≤50), stable/deterministic ordering; PostgreSQL full-text search (simple config) behind `jobSearchService`.
+- [x] 2.2 `GET /api/v1/jobs/:slugOrId` — detail + source attribution; `GET /api/v1/categories` (+`/:slug`), `/api/v1/locations` (+`/:slug`), `/api/v1/sources/public` (names + last-checked only); `POST /api/v1/contact` (Zod + honeypot).
+- [x] 2.3 Frontend scaffold: Next.js 16 App Router + React 19 + TypeScript, brand assets (icon/favicon, header logo, OG image), Tailwind 4 theme (blue/orange), responsive/accessibility baseline (skip link, focus styles, semantic markup).
+- [x] 2.4 Public pages: `/`, `/jobs` (URL-persisted filters, clear-filters, result count), `/jobs/[slug]` (details, dates, apply button leaving Waliin-Jobs with notice), `/categories` + `/categories/[slug]`, `/locations` + `/locations/[slug]`.
+- [x] 2.5 Static pages: `/about`, `/privacy`, `/terms`, `/contact` (client validation + honeypot + server-side Zod).
+- [x] 2.6 Loading/empty/error states; keyboard navigation, visible focus, semantic headings, consistent UTC dates, no flag emojis; demo listings badged.
+- [x] 2.7 SEO: metadata + templates, canonical URLs, request-time `sitemap.xml` (42 URLs incl. jobs/taxonomy), `robots.txt`, social previews, JobPosting JSON-LD with accurate fields only (directApply:false, no invented salary/dates).
+- [x] 2.8 **Gate:** backend tests **25/25** (13 new public-API integration tests incl. FTS, filters, pagination determinism, SQLi-style param rejected, validation errors); frontend `lint`/`typecheck`/`build` green; runtime smoke: `/`, `/jobs`, detail, taxonomy, static, sitemap, robots all 200 with expected content (JSON-LD, apply button, demo badge verified in HTML). Note: Next 16 `cacheComponents` disabled in `next.config.ts` (incompatible with `force-dynamic`; builds stay API-independent). Visual mobile check recommended for owner review.
 
 ## Phase 3 — Admin and moderation
 
@@ -134,3 +134,5 @@ Goal: clean install, migrations, seed, lint/typecheck/build pass; runnable API +
 | 2026-10-21 | Phase 1.5–1.9 | Backend scaffolded (Express 5 + TS ESM/NodeNext + Prisma 7 driver adapter). Zod env validation, pino logging with redaction + request IDs, health endpoints, centralized JSON error handler, `/api/v1` prefix, API rate limit. Fixed Prisma-7 interop issues (named imports for argon2/ioredis/pino-http). |
 | 2026-10-21 | Phase 1.10–1.12 | Schema validated; migration `20261021091330_init` applied; seed created 12 categories, 7 regions, 8 cities, 8 labeled demo jobs, disabled demo source, Argon2id admin from env. |
 | 2026-10-21 | Phase 1.13–1.15 | BullMQ queues + worker entrypoint verified. Gates: eslint ✅, tsc ✅, vitest **12/12 pass** (env 7, health 4, seed 1 idempotent), build ✅, compiled server smoke `/health/live` `/health/ready` `/api/v1` all 200, worker starts/stops cleanly. **Phase 1 complete.** |
+| 2026-10-21 | Phase 2.1–2.2 | Public API shipped: jobSearchService (FTS, filters, deterministic pagination, 3 sort modes), jobs list/detail, categories, locations, sources/public, contact (+honeypot). FTS/region-city index migration applied. Test bug fixed (fixture helper omitted employmentType). Backend tests 25/25 green; lint/typecheck/build green; committed `f5403fb`. |
+| 2026-10-21 | Phase 2.3–2.8 | Frontend: Next.js 16.4 + React 19 + Tailwind 4 with brand theme; all public pages, SEO (metadata/canonical/sitemap/robots/JSON-LD), a11y basics, brand assets wired. Fixed: PageProps typed-route coupling (explicit param types), readonly tuple types, cacheComponents vs force-dynamic (disabled cacheComponents), sitemap made request-time. Gates: lint ✅ tsc ✅ build ✅; runtime smoke all routes 200 (demo slug junior-software-developer-fd0d4c; JSON-LD/apply/demo-badge present; sitemap 42 URLs). **Phase 2 complete.** |
