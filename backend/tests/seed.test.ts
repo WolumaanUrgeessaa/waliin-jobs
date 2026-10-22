@@ -29,4 +29,36 @@ describe('seed / bootstrap', () => {
     expect(source?.enabled).toBe(false);
     expect(source?.permissionStatus).toBe('PENDING_REVIEW');
   });
+
+  it('ships candidate sources disabled, pending review, with no active unreviewed source (phase 5 gate)', async () => {
+    await runSeed();
+
+    const candidates = await prisma.jobSource.findMany({
+      where: { name: { contains: 'candidate — pending review' } },
+    });
+    expect(candidates.length).toBeGreaterThanOrEqual(7);
+    for (const candidate of candidates) {
+      expect(candidate.enabled).toBe(false);
+      expect(candidate.permissionStatus).toBe('PENDING_REVIEW');
+      expect(candidate.sourceType).toBeTruthy();
+      expect(candidate.notes).toContain('Source-Onboarding-Policy.md');
+      expect(candidate.baseUrl).toContain('.invalid');
+      expect(candidate.integrationConfig).toBeNull();
+    }
+
+    const names = candidates.map((c) => c.name).join('|');
+    expect(names).toContain('Ethiojobs');
+    expect(names).toContain('HaHuJobs');
+    expect(names).toContain('Ethiopian Reporter Jobs');
+    expect(names).toContain('Josad');
+    expect(names).toContain('Employer career pages');
+    expect(names).toContain('NGO recruitment pages');
+    expect(names).toContain('Public-sector vacancy pages');
+
+    // Seeded sources (demo + candidates) must never be active without review.
+    const seeded = await prisma.jobSource.findMany({
+      where: { name: { in: ['Demo Source (Local Seed)', ...candidates.map((c) => c.name)] } },
+    });
+    expect(seeded.every((s) => !s.enabled && s.permissionStatus !== 'PERMITTED')).toBe(true);
+  });
 });

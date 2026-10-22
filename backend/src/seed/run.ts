@@ -182,6 +182,59 @@ const DEMO_JOBS: DemoJobInput[] = [
 
 const DEMO_SOURCE_NAME = 'Demo Source (Local Seed)';
 
+interface CandidateSourceInput {
+  name: string;
+  baseUrl: string;
+  notes: string;
+}
+
+// Proposal §18 candidates — disabled, PENDING_REVIEW, non-resolvable placeholder URLs.
+// The real canonical base URL + terms/robots URLs must be recorded during review.
+const CANDIDATE_SOURCES: CandidateSourceInput[] = [
+  {
+    name: 'Ethiojobs (candidate — pending review)',
+    baseUrl: 'https://review-pending.invalid/ethiojobs',
+    notes:
+      'Candidate source per proposal §18. Disabled pending permission review: record canonical base URL, terms URL, robots.txt URL, owner/contact, intended fields; prefer official API/RSS/partnership first. See Docs/Source-Onboarding-Policy.md.',
+  },
+  {
+    name: 'HaHuJobs (candidate — pending review)',
+    baseUrl: 'https://review-pending.invalid/hahujobs',
+    notes:
+      'Candidate source per proposal §18. Disabled pending permission review: record canonical base URL, terms URL, robots.txt URL, owner/contact, intended fields; prefer official API/RSS/partnership first. See Docs/Source-Onboarding-Policy.md.',
+  },
+  {
+    name: 'Ethiopian Reporter Jobs (candidate — pending review)',
+    baseUrl: 'https://review-pending.invalid/ethiopian-reporter-jobs',
+    notes:
+      'Candidate source per proposal §18. Disabled pending permission review: record canonical base URL, terms URL, robots.txt URL, owner/contact, intended fields; prefer official API/RSS/partnership first. See Docs/Source-Onboarding-Policy.md.',
+  },
+  {
+    name: 'Josad (candidate — pending review)',
+    baseUrl: 'https://review-pending.invalid/josad',
+    notes:
+      'Candidate source per proposal §18. Disabled pending permission review: record canonical base URL, terms URL, robots.txt URL, owner/contact, intended fields; prefer official API/RSS/partnership first. See Docs/Source-Onboarding-Policy.md.',
+  },
+  {
+    name: 'Employer career pages (candidate — pending review)',
+    baseUrl: 'https://review-pending.invalid/employer-careers',
+    notes:
+      'Placeholder category per proposal §18. Register each employer career page as its own source with its own permission record; never enable this aggregate entry. See Docs/Source-Onboarding-Policy.md.',
+  },
+  {
+    name: 'NGO recruitment pages (candidate — pending review)',
+    baseUrl: 'https://review-pending.invalid/ngo-recruitment',
+    notes:
+      'Placeholder category per proposal §18. Register each NGO recruitment page as its own source with its own permission record; never enable this aggregate entry. See Docs/Source-Onboarding-Policy.md.',
+  },
+  {
+    name: 'Public-sector vacancy pages (candidate — pending review)',
+    baseUrl: 'https://review-pending.invalid/public-sector-vacancies',
+    notes:
+      'Placeholder category per proposal §18. Register each ministry/agency vacancy page as its own source; public availability does not imply republication rights. See Docs/Source-Onboarding-Policy.md.',
+  },
+];
+
 export async function runSeed(): Promise<void> {
   const env = loadEnv();
 
@@ -211,6 +264,22 @@ export async function runSeed(): Promise<void> {
         'Local development demo source created by seed. Not a real integrator; must never be enabled for collection.',
     },
   });
+
+  for (const candidate of CANDIDATE_SOURCES) {
+    await prisma.jobSource.upsert({
+      where: { name: candidate.name },
+      update: {},
+      create: {
+        name: candidate.name,
+        baseUrl: candidate.baseUrl,
+        sourceType: SourceType.HTML,
+        permissionStatus: PermissionStatus.PENDING_REVIEW,
+        enabled: false,
+        scheduleMinutes: env.DEFAULT_SOURCE_INTERVAL_MINUTES,
+        notes: candidate.notes,
+      },
+    });
+  }
 
   for (const category of CATEGORIES) {
     await prisma.jobCategory.upsert({
