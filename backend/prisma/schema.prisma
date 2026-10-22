@@ -90,6 +90,12 @@ enum TelegramPublishStatus {
   CANCELLED
 }
 
+enum TelegramPublishMode {
+  DISABLED
+  MANUAL_APPROVAL
+  AUTOMATIC
+}
+
 // ---------------------------------------------------------------------------
 // Users & auth
 // ---------------------------------------------------------------------------
@@ -293,6 +299,7 @@ model TelegramChannel {
   channelId  String
   name      String?
   enabled   Boolean  @default(true)
+  publishMode TelegramPublishMode @default(MANUAL_APPROVAL)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -306,6 +313,7 @@ model TelegramPublication {
   jobId             String                @db.Uuid
   channelId         String                @db.Uuid
   status            TelegramPublishStatus @default(PENDING)
+  chatId            String?
   telegramMessageId String?
   idempotencyKey    String                @unique
   attempts          Int                   @default(0)
@@ -319,7 +327,7 @@ model TelegramPublication {
   job     Job             @relation(fields: [jobId], references: [id], onDelete: Cascade)
   channel TelegramChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
 
-  @@unique([channelId, jobId])
+  @@index([channelId, jobId])
   @@index([status, createdAt(sort: Desc)])
   @@index([jobId])
 }

@@ -3,6 +3,9 @@ import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { ApiError } from '../../middleware/errorHandler.js';
 import { writeAuditLog } from '../../utils/audit.js';
+import { createPublicationsForJob } from '../../telegram/publish.js';
+import { isPublishingEnabledAtRuntime } from '../../telegram/client.js';
+import { logger } from '../../lib/logger.js';
 
 export const adminJobsRouter = Router();
 
@@ -154,6 +157,17 @@ adminJobsRouter.post('/:id/approve', async (req, res, next) => {
       select: jobSelect,
     });
     await writeAuditLog({ req, action: 'job.approved', entityType: 'job', entityId: job.id });
+    if (isPublishingEnabledAtRuntime()) {
+      try {
+        const pubResult = await createPublicationsForJob(job.id);
+        logger.info(
+          { jobId: job.id, created: pubResult.created.length, queued: pubResult.queued.length },
+          'telegram publications considered on approval',
+        );
+      } catch (err) {
+        logger.warn({ err: { message: err instanceof Error ? err.message : String(err) }, jobId: job.id }, 'telegram publication creation failed on approval');
+      }
+    }
     res.json({ data: job });
   } catch (err) {
     next(err);

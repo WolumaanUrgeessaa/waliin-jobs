@@ -18,6 +18,7 @@ const NAV_ITEMS = [
   { href: '/admin/import-runs', label: 'Import runs' },
   { href: '/admin/categories', label: 'Categories' },
   { href: '/admin/locations', label: 'Locations' },
+  { href: '/admin/telegram', label: 'Telegram' },
   { href: '/admin/users', label: 'Users' },
   { href: '/admin/audit', label: 'Audit log' },
 ];

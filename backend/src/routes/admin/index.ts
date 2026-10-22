@@ -7,6 +7,7 @@ import { adminImportRunsRouter } from './importRuns.js';
 import { adminTaxonomyRouter } from './taxonomy.js';
 import { adminUsersRouter } from './users.js';
 import { adminAuditRouter } from './audit.js';
+import { adminTelegramRouter } from './telegram.js';
 
 export const adminRouter = Router();
 
@@ -17,3 +18,4 @@ adminRouter.use('/import-runs', adminImportRunsRouter);
 adminRouter.use('/taxonomy', adminTaxonomyRouter);
 adminRouter.use('/users', requireRole('ADMIN'), adminUsersRouter);
 adminRouter.use('/audit-logs', requireRole('ADMIN'), adminAuditRouter);
+adminRouter.use('/telegram', requireRole('ADMIN'), adminTelegramRouter);

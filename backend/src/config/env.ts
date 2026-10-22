@@ -27,6 +27,7 @@ const envSchema = z.object({
   TELEGRAM_BOT_TOKEN: z.string().optional(),
   TELEGRAM_CHANNEL_ID: z.string().optional(),
   TELEGRAM_PUBLISHING_ENABLED: booleanish.default(false),
+  TELEGRAM_API_BASE_URL: z.url().default('https://api.telegram.org'),
 });
 
 export type Env = z.infer<typeof envSchema>;

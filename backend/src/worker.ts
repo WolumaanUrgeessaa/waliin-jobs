@@ -9,6 +9,7 @@ import {
 } from './lib/queues.js';
 import { closePrisma } from './lib/prisma.js';
 import { runImportRun } from './ingestion/pipeline.js';
+import { markPublicationFailedAfterRetries, processPublication } from './telegram/publish.js';
 
 const workers: Worker[] = [];
 
@@ -30,15 +31,46 @@ const ingestionWorker = new Worker(
   { connection: getQueueConnection(), concurrency: 1 },
 );
 
-// Phase 4B will implement Telegram publishing.
+const TELEGRAM_MAX_ATTEMPTS = 4;
+
 const telegramWorker = new Worker(
   TELEGRAM_QUEUE,
-  async (job: Job) => {
-    logger.info({ jobId: job.id, jobName: job.name }, 'telegram worker: processor not yet implemented');
-    return { ok: true, skipped: true };
+  async (job: Job<{ publicationId: string }>) => {
+    const publicationId = job.data.publicationId;
+    if (!publicationId) {
+      logger.warn({ jobId: job.id }, 'telegram job missing publicationId; skipping');
+      return { ok: false, skipped: true };
+    }
+    const result = await processPublication(publicationId);
+    logger.info({ jobId: job.id, publicationId, status: result.status }, 'telegram publish attempt finished');
+    return result;
   },
-  { connection: getQueueConnection(), concurrency: 2 },
+  {
+    connection: getQueueConnection(),
+    concurrency: 2,
+    settings: {
+      backoffStrategy: (attemptsMade: number) => {
+        const base = Math.min(60_000, 2_000 * 2 ** (attemptsMade - 1));
+        return base + Math.floor(Math.random() * 1_000);
+      },
+    },
+  },
 );
+
+telegramWorker.on('failed', (job, err) => {
+  if (!job) return;
+  const attemptsAllowed = job.opts?.attempts ?? TELEGRAM_MAX_ATTEMPTS;
+  if (job.attemptsMade >= attemptsAllowed) {
+    const publicationId = (job.data as { publicationId?: string } | undefined)?.publicationId;
+    if (publicationId) {
+      void markPublicationFailedAfterRetries(publicationId)
+        .then(() => {
+          logger.warn({ publicationId, errorCode: err?.name }, 'telegram publication marked FAILED after retries');
+        })
+        .catch(() => undefined);
+    }
+  }
+});
 
 workers.push(ingestionWorker, telegramWorker);
 
