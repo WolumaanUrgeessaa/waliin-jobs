@@ -3,8 +3,11 @@ import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { env } from '../../config/env.js';
 import { INGESTION_QUEUE, getQueue } from '../../lib/queues.js';
+import { getAdapter } from '../../ingestion/adapters/index.js';
+import { safeFetch } from '../../ingestion/httpClient.js';
 import { ApiError } from '../../middleware/errorHandler.js';
 import { writeAuditLog } from '../../utils/audit.js';
+import type { Prisma } from '../../generated/prisma/client.js';
 
 export const adminSourcesRouter = Router();
 
@@ -43,6 +46,7 @@ const createSourceSchema = z.object({
   enabled: z.boolean().default(false),
   scheduleMinutes: z.number().int().min(5).max(10080).default(360),
   rateLimit: z.number().int().min(1).max(10_000).nullish(),
+  integrationConfig: z.record(z.string(), z.unknown()).optional(),
 });
 
 const patchSourceSchema = createSourceSchema.partial();
@@ -63,7 +67,10 @@ adminSourcesRouter.get('/', async (_req, res, next) => {
 adminSourcesRouter.post('/', async (req, res, next) => {
   try {
     const body = createSourceSchema.parse(req.body);
-    const source = await prisma.jobSource.create({ data: body, select: sourceSelect });
+    const source = await prisma.jobSource.create({
+      data: { ...body, integrationConfig: body.integrationConfig as Prisma.InputJsonValue | undefined },
+      select: sourceSelect,
+    });
     await writeAuditLog({ req, action: 'source.created', entityType: 'source', entityId: source.id, safeMetadata: { name: source.name } });
     res.status(201).json({ data: source });
   } catch (err) {
@@ -79,7 +86,7 @@ adminSourcesRouter.patch('/:id', async (req, res, next) => {
     }
     const source = await prisma.jobSource.update({
       where: { id: req.params.id },
-      data: body,
+      data: { ...body, integrationConfig: body.integrationConfig as Prisma.InputJsonValue | undefined },
       select: sourceSelect,
     });
     await writeAuditLog({
@@ -103,33 +110,29 @@ adminSourcesRouter.post('/:id/test', async (req, res, next) => {
     }
     const startedAt = Date.now();
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 10_000);
-      const response = await fetch(source.baseUrl, {
-        method: 'GET',
-        redirect: 'follow',
-        signal: controller.signal,
-        headers: { 'user-agent': 'WaliinJobs-SourceCheck/1.0' },
-      });
-      clearTimeout(timer);
-      const result = {
-        ok: response.ok,
-        statusCode: response.status,
-        durationMs: Date.now() - startedAt,
-        finalUrl: response.url,
+      const adapter = getAdapter(source.sourceType);
+      const config = adapter.validateConfig(source.integrationConfig);
+      const client = {
+        get: (url: string, options?: { headers?: Record<string, string> }) =>
+          safeFetch(url, {
+            headers: options?.headers,
+            minIntervalMs: source.rateLimit && source.rateLimit > 0 ? Math.ceil(60_000 / source.rateLimit) : 1000,
+            retries: 0,
+          }),
       };
+      const result = await adapter.testConnection(source.baseUrl, config, client);
       await writeAuditLog({
         req,
         action: 'source.tested',
         entityType: 'source',
         entityId: source.id,
-        safeMetadata: { ok: result.ok, statusCode: result.statusCode },
+        safeMetadata: { ok: result.ok },
       });
-      res.json({ data: result });
+      res.json({ data: { ...result, durationMs: Date.now() - startedAt } });
     } catch (fetchErr) {
-      const message = fetchErr instanceof Error ? fetchErr.message : 'Unknown fetch error';
+      const message = fetchErr instanceof Error ? fetchErr.message : 'Unknown error';
       res.status(200).json({
-        data: { ok: false, statusCode: null, durationMs: Date.now() - startedAt, error: message.slice(0, 500) },
+        data: { ok: false, message: message.slice(0, 300), durationMs: Date.now() - startedAt },
       });
     }
   } catch (err) {

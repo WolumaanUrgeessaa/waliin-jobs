@@ -79,14 +79,10 @@ export default function AdminSourcesPage() {
     setError(null);
     setNotice(null);
     try {
-      const res = await adminApi.post<{ data: { ok: boolean; statusCode: number | null; durationMs: number; error?: string } }>(
+      const res = await adminApi.post<{ data: { ok: boolean; message: string; durationMs: number } }>(
         `/api/v1/admin/sources/${id}/test`,
       );
-      setNotice(
-        res.data.ok
-          ? `Test OK — HTTP ${res.data.statusCode} in ${res.data.durationMs}ms`
-          : `Test failed — ${res.data.error ?? `HTTP ${res.data.statusCode ?? '?'}`}`,
-      );
+      setNotice(`Test ${res.data.ok ? 'OK' : 'failed'} — ${res.data.message} (${res.data.durationMs}ms)`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Test failed');
     } finally {
