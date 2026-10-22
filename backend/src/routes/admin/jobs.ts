@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { ApiError } from '../../middleware/errorHandler.js';
 import { writeAuditLog } from '../../utils/audit.js';
+import { httpUrl } from '../../utils/url.js';
 import { createPublicationsForJob } from '../../telegram/publish.js';
 import { isPublishingEnabledAtRuntime } from '../../telegram/client.js';
 import { logger } from '../../lib/logger.js';
@@ -39,8 +40,8 @@ const patchJobSchema = z.object({
   salaryCurrency: z.string().max(10).nullish(),
   postedAt: z.coerce.date().nullish(),
   deadlineAt: z.coerce.date().nullish(),
-  applyUrl: z.url().max(2000).nullish(),
-  canonicalUrl: z.url().max(2000).optional(),
+  applyUrl: httpUrl().nullish(),
+  canonicalUrl: httpUrl().optional(),
   language: z.string().max(10).optional(),
   status: z.enum(jobStatusValues).optional(),
 });

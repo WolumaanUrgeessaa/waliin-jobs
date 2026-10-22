@@ -7,6 +7,7 @@ import { getAdapter } from '../../ingestion/adapters/index.js';
 import { safeFetch } from '../../ingestion/httpClient.js';
 import { ApiError } from '../../middleware/errorHandler.js';
 import { writeAuditLog } from '../../utils/audit.js';
+import { httpUrl } from '../../utils/url.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 
 export const adminSourcesRouter = Router();
@@ -36,11 +37,11 @@ const sourceSelect = {
 
 const createSourceSchema = z.object({
   name: z.string().min(1).max(200),
-  baseUrl: z.url().max(2000),
+  baseUrl: httpUrl(),
   sourceType: z.enum(sourceTypeValues),
   permissionStatus: z.enum(permissionValues).default('PENDING_REVIEW'),
-  termsUrl: z.url().max(2000).nullish(),
-  robotsTxtUrl: z.url().max(2000).nullish(),
+  termsUrl: httpUrl().nullish(),
+  robotsTxtUrl: httpUrl().nullish(),
   attributionText: z.string().max(500).nullish(),
   notes: z.string().max(4000).nullish(),
   enabled: z.boolean().default(false),

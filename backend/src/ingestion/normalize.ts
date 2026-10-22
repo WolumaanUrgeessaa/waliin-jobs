@@ -23,6 +23,9 @@ const TRACKING_PARAMS = new Set([
 
 export function canonicalizeUrl(raw: string): string {
   const url = new URL(raw);
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error(`Unsupported URL scheme: ${url.protocol}`);
+  }
   url.hash = '';
   const params = [...url.searchParams.entries()].filter(([key]) => !TRACKING_PARAMS.has(key.toLowerCase()));
   url.search = '';

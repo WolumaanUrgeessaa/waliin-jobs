@@ -23,20 +23,31 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   ];
 
   try {
-    const [jobs, categories, locations] = await Promise.all([
-      apiGet<JobSearchResult>('/jobs?pageSize=50&sort=newest', 300),
+    const [categories, locations] = await Promise.all([
       apiGet<ListResponse<CategoryItem>>('/categories', 3600),
       apiGet<ListResponse<LocationItem>>('/locations', 3600),
     ]);
 
+    // Paginate the public feed (already restricted to ACTIVE + APPROVED jobs,
+    // so expired/removed listings never reach the sitemap). Cap at 20 pages.
+    const jobEntries: MetadataRoute.Sitemap = [];
+    const pageSize = 50;
+    for (let page = 1; page <= 20; page += 1) {
+      const jobs = await apiGet<JobSearchResult>(`/jobs?pageSize=${pageSize}&page=${page}&sort=newest`, 300);
+      for (const job of jobs.data) {
+        jobEntries.push({
+          url: `${SITE_URL}/jobs/${job.slug}`,
+          lastModified: job.lastCheckedAt,
+          changeFrequency: 'daily',
+          priority: 0.8,
+        });
+      }
+      if (jobs.data.length < pageSize) break;
+    }
+
     return [
       ...base,
-      ...jobs.data.map((job) => ({
-        url: `${SITE_URL}/jobs/${job.slug}`,
-        lastModified: job.lastCheckedAt,
-        changeFrequency: 'daily' as const,
-        priority: 0.8,
-      })),
+      ...jobEntries,
       ...categories.data.map((category) => ({
         url: `${SITE_URL}/categories/${category.slug}`,
         changeFrequency: 'daily' as const,

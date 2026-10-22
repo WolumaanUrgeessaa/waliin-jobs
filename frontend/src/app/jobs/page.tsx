@@ -13,6 +13,7 @@ export const metadata: Metadata = {
   title: 'Browse jobs in Ethiopia',
   description:
     'Search and filter active job listings across Ethiopia by keyword, region, category, employment type and experience level.',
+  alternates: { canonical: '/jobs' },
 };
 
 interface ListResponse<T> {

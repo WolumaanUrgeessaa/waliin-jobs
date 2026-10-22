@@ -5,7 +5,17 @@ export function ApplyButton({
   applyUrl: string | null;
   employerName: string | null;
 }) {
-  if (!applyUrl) {
+  const safeUrl = (() => {
+    if (!applyUrl) return null;
+    try {
+      const url = new URL(applyUrl);
+      return url.protocol === 'http:' || url.protocol === 'https:' ? applyUrl : null;
+    } catch {
+      return null;
+    }
+  })();
+
+  if (!safeUrl) {
     return (
       <p className="rounded-lg border border-dashed border-line bg-surface px-4 py-3 text-sm text-muted">
         No application link is available for this listing yet. Check the original source for
@@ -16,7 +26,7 @@ export function ApplyButton({
 
   const host = (() => {
     try {
-      return new URL(applyUrl).hostname;
+      return new URL(safeUrl).hostname;
     } catch {
       return 'the original source';
     }
@@ -25,7 +35,7 @@ export function ApplyButton({
   return (
     <div className="space-y-2">
       <a
-        href={applyUrl}
+        href={safeUrl}
         target="_blank"
         rel="noopener noreferrer external"
         className="inline-flex items-center justify-center rounded-lg bg-accent px-6 py-3 text-sm font-semibold text-white hover:bg-accent-dark"

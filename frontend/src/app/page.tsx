@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import type { Metadata } from 'next';
 import { JobCard } from '@/components/JobCard';
 import { SearchBar } from '@/components/SearchBar';
 import { apiGet } from '@/lib/api';
@@ -6,6 +7,10 @@ import { formatDateTime } from '@/lib/format';
 import type { CategoryItem, JobSearchResult, LocationItem } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
+
+export const metadata: Metadata = {
+  alternates: { canonical: '/' },
+};
 
 interface ListResponse<T> {
   data: T[];
