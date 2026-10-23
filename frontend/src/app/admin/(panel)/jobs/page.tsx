@@ -21,6 +21,16 @@ interface JobsResponse {
   meta: { total: number; page: number; pageSize: number };
 }
 
+interface BulkResponse {
+  data: {
+    requested: number;
+    approved?: number;
+    rejected?: number;
+    skipped: number;
+    results: Array<{ id: string; result: string; reason?: string }>;
+  };
+}
+
 const REVIEW_OPTIONS = ['', 'PENDING', 'APPROVED', 'REJECTED', 'FLAGGED'] as const;
 const STATUS_OPTIONS = ['', 'ACTIVE', 'EXPIRED', 'ARCHIVED', 'REMOVED', 'NEEDS_RECHECK'] as const;
 
@@ -31,7 +41,10 @@ export default function AdminJobsPage() {
   const [page, setPage] = useState(1);
   const [result, setResult] = useState<JobsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   const load = useCallback(() => {
     const params = new URLSearchParams();
@@ -55,13 +68,78 @@ export default function AdminJobsPage() {
 
   async function act(id: string, action: 'approve' | 'reject') {
     setBusyId(id);
+    setError(null);
+    setNotice(null);
     try {
       await adminApi.post(`/api/v1/admin/jobs/${id}/${action}`, action === 'reject' ? { reason: 'Rejected from admin UI' } : {});
+      setSelected(new Set());
       load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Action failed');
     } finally {
       setBusyId(null);
+    }
+  }
+
+  const pageIds = result ? result.data.map((j) => j.id) : [];
+  const allSelected = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
+
+  function toggleOne(id: string) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleAll() {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      for (const id of pageIds) {
+        if (allSelected) next.delete(id);
+        else next.add(id);
+      }
+      return next;
+    });
+  }
+
+  async function bulkAction(kind: 'approve' | 'reject') {
+    const ids = [...selected];
+    if (ids.length === 0 || bulkBusy) return;
+    const verb = kind === 'approve' ? 'Approve' : 'Reject';
+    if (!window.confirm(`${verb} ${ids.length} selected job(s)?`)) return;
+    let reason: string | undefined;
+    if (kind === 'reject') {
+      const input = window.prompt('Rejection reason (optional):');
+      if (input === null) return;
+      reason = input.trim() || undefined;
+    }
+    setBulkBusy(true);
+    setError(null);
+    setNotice(null);
+    let approved = 0;
+    let rejected = 0;
+    let skipped = 0;
+    try {
+      for (let i = 0; i < ids.length; i += 100) {
+        const chunk = ids.slice(i, i + 100);
+        const res = await adminApi.post<BulkResponse>(`/api/v1/admin/jobs/bulk-${kind}`, {
+          ids: chunk,
+          ...(kind === 'reject' && reason ? { reason } : {}),
+        });
+        approved += res.data.approved ?? 0;
+        rejected += res.data.rejected ?? 0;
+        skipped += res.data.skipped;
+      }
+      const done = kind === 'approve' ? approved : rejected;
+      setNotice(`Bulk ${kind}: ${done} ${kind === 'approve' ? 'approved' : 'rejected'}, ${skipped} skipped.`);
+      setSelected(new Set());
+      load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Bulk action failed');
+    } finally {
+      setBulkBusy(false);
     }
   }
 
@@ -74,6 +152,7 @@ export default function AdminJobsPage() {
         className="flex flex-wrap items-end gap-3"
         onSubmit={(e) => {
           e.preventDefault();
+          setSelected(new Set());
           setPage(1);
           load();
         }}
@@ -86,6 +165,7 @@ export default function AdminJobsPage() {
             id="review"
             value={reviewStatus}
             onChange={(e) => {
+              setSelected(new Set());
               setReviewStatus(e.target.value);
               setPage(1);
             }}
@@ -106,6 +186,7 @@ export default function AdminJobsPage() {
             id="status"
             value={status}
             onChange={(e) => {
+              setSelected(new Set());
               setStatus(e.target.value);
               setPage(1);
             }}
@@ -139,14 +220,54 @@ export default function AdminJobsPage() {
           {error}
         </p>
       ) : null}
+      {notice ? <p className="rounded-md bg-blue-50 px-3 py-2 text-sm text-blue-800">{notice}</p> : null}
 
       {result ? (
         <>
           <p className="text-sm text-muted">{result.meta.total} jobs match</p>
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <span className="text-muted">{selected.size} selected</span>
+            <button
+              type="button"
+              disabled={bulkBusy || selected.size === 0}
+              onClick={() => void bulkAction('approve')}
+              className="rounded-md bg-green-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-700 disabled:opacity-40"
+            >
+              Bulk approve
+            </button>
+            <button
+              type="button"
+              disabled={bulkBusy || selected.size === 0}
+              onClick={() => void bulkAction('reject')}
+              className="rounded-md bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-40"
+            >
+              Bulk reject
+            </button>
+            {selected.size > 0 && !bulkBusy ? (
+              <button
+                type="button"
+                onClick={() => setSelected(new Set())}
+                className="text-xs font-semibold text-brand hover:underline"
+              >
+                Clear selection
+              </button>
+            ) : null}
+            {bulkBusy ? <span className="text-xs text-muted">Working…</span> : null}
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="text-xs uppercase text-muted">
                 <tr>
+                  <th className="py-2 pr-3">
+                    <input
+                      type="checkbox"
+                      checked={allSelected}
+                      onChange={toggleAll}
+                      disabled={pageIds.length === 0}
+                      aria-label="Select all jobs on this page"
+                      className="align-middle"
+                    />
+                  </th>
                   <th className="py-2 pr-3">Title</th>
                   <th className="py-2 pr-3">Employer</th>
                   <th className="py-2 pr-3">Source</th>
@@ -158,6 +279,15 @@ export default function AdminJobsPage() {
               <tbody>
                 {result.data.map((job) => (
                   <tr key={job.id} className="border-t border-slate-100 align-top">
+                    <td className="py-3 pr-3">
+                      <input
+                        type="checkbox"
+                        checked={selected.has(job.id)}
+                        onChange={() => toggleOne(job.id)}
+                        aria-label={`Select ${job.title}`}
+                        className="align-middle"
+                      />
+                    </td>
                     <td className="max-w-xs py-2 pr-3">
                       <Link href={`/admin/jobs/${job.id}`} className="font-medium text-brand hover:underline">
                         {job.title}
@@ -204,7 +334,10 @@ export default function AdminJobsPage() {
             <button
               type="button"
               disabled={page <= 1}
-              onClick={() => setPage((p) => p - 1)}
+              onClick={() => {
+                setSelected(new Set());
+                setPage((p) => p - 1);
+              }}
               className="rounded-md border border-slate-300 px-2 py-1 disabled:opacity-40"
             >
               Previous
@@ -215,7 +348,10 @@ export default function AdminJobsPage() {
             <button
               type="button"
               disabled={page >= totalPages}
-              onClick={() => setPage((p) => p + 1)}
+              onClick={() => {
+                setSelected(new Set());
+                setPage((p) => p + 1);
+              }}
               className="rounded-md border border-slate-300 px-2 py-1 disabled:opacity-40"
             >
               Next

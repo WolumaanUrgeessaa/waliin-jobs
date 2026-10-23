@@ -48,6 +48,20 @@ const patchJobSchema = z.object({
 
 const rejectSchema = z.object({ reason: z.string().max(1000).optional() });
 const mergeSchema = z.object({ primaryJobId: z.uuid() });
+const bulkSchema = z.object({
+  ids: z
+    .array(z.uuid())
+    .min(1)
+    .max(100)
+    .refine((ids) => new Set(ids).size === ids.length, 'ids must be unique'),
+  reason: z.string().max(1000).optional(),
+});
+
+interface BulkResult {
+  id: string;
+  result: 'approved' | 'rejected' | 'skipped';
+  reason?: string;
+}
 
 const jobSelect = {
   id: true,
@@ -96,6 +110,114 @@ adminJobsRouter.get('/', async (req, res, next) => {
       }),
     ]);
     res.json({ data, meta: { total, page: query.page, pageSize: query.pageSize } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminJobsRouter.post('/bulk-approve', async (req, res, next) => {
+  try {
+    const body = bulkSchema.parse(req.body);
+    const existing = await prisma.job.findMany({
+      where: { id: { in: body.ids } },
+      select: { id: true, reviewStatus: true },
+    });
+    const byId = new Map(existing.map((j) => [j.id, j]));
+    const decisions = new Map<string, BulkResult>();
+    const toApprove: string[] = [];
+    for (const id of body.ids) {
+      const job = byId.get(id);
+      if (!job) {
+        decisions.set(id, { id, result: 'skipped', reason: 'not_found' });
+      } else if (job.reviewStatus === 'APPROVED') {
+        decisions.set(id, { id, result: 'skipped', reason: 'already_approved' });
+      } else if (job.reviewStatus === 'REJECTED') {
+        decisions.set(id, { id, result: 'skipped', reason: 'rejected_requires_manual_review' });
+      } else {
+        toApprove.push(id);
+      }
+    }
+    if (toApprove.length > 0) {
+      await prisma.job.updateMany({ where: { id: { in: toApprove } }, data: { reviewStatus: 'APPROVED' } });
+      for (const id of toApprove) {
+        decisions.set(id, { id, result: 'approved' });
+        if (isPublishingEnabledAtRuntime()) {
+          try {
+            const pubResult = await createPublicationsForJob(id);
+            logger.info(
+              { jobId: id, created: pubResult.created.length, queued: pubResult.queued.length },
+              'telegram publications considered on bulk approval',
+            );
+          } catch (err) {
+            logger.warn(
+              { err: { message: err instanceof Error ? err.message : String(err) }, jobId: id },
+              'telegram publication creation failed on bulk approval',
+            );
+          }
+        }
+      }
+    }
+    const results: BulkResult[] = body.ids.map(
+      (id) => decisions.get(id) ?? { id, result: 'skipped' as const, reason: 'not_found' },
+    );
+    const approved = results.filter((r) => r.result === 'approved').length;
+    const skipped = results.length - approved;
+    await writeAuditLog({
+      req,
+      action: 'job.bulk_approved',
+      entityType: 'job',
+      safeMetadata: { requested: body.ids.length, approved, skipped, ids: body.ids },
+    });
+    res.json({ data: { requested: body.ids.length, approved, skipped, results } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminJobsRouter.post('/bulk-reject', async (req, res, next) => {
+  try {
+    const body = bulkSchema.parse(req.body);
+    const existing = await prisma.job.findMany({
+      where: { id: { in: body.ids } },
+      select: { id: true, reviewStatus: true },
+    });
+    const byId = new Map(existing.map((j) => [j.id, j]));
+    const decisions = new Map<string, BulkResult>();
+    const toReject: string[] = [];
+    for (const id of body.ids) {
+      const job = byId.get(id);
+      if (!job) {
+        decisions.set(id, { id, result: 'skipped', reason: 'not_found' });
+      } else if (job.reviewStatus === 'REJECTED') {
+        decisions.set(id, { id, result: 'skipped', reason: 'already_rejected' });
+      } else {
+        toReject.push(id);
+      }
+    }
+    if (toReject.length > 0) {
+      await prisma.job.updateMany({ where: { id: { in: toReject } }, data: { reviewStatus: 'REJECTED' } });
+      for (const id of toReject) {
+        decisions.set(id, { id, result: 'rejected' });
+      }
+    }
+    const results: BulkResult[] = body.ids.map(
+      (id) => decisions.get(id) ?? { id, result: 'skipped' as const, reason: 'not_found' },
+    );
+    const rejected = results.filter((r) => r.result === 'rejected').length;
+    const skipped = results.length - rejected;
+    await writeAuditLog({
+      req,
+      action: 'job.bulk_rejected',
+      entityType: 'job',
+      safeMetadata: {
+        requested: body.ids.length,
+        rejected,
+        skipped,
+        ids: body.ids,
+        ...(body.reason ? { reason: body.reason } : {}),
+      },
+    });
+    res.json({ data: { requested: body.ids.length, rejected, skipped, results } });
   } catch (err) {
     next(err);
   }

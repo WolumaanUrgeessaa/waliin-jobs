@@ -230,6 +230,111 @@ describe('admin workflow', () => {
     expect(res.body.data.title).toBe('Updated Moderation Job Title');
   });
 
+  it('bulk approves and rejects with per-id results (EDITOR)', async () => {
+    const suffix = randomUUID();
+    const jobA = await prisma.job.create({
+      data: {
+        sourceId,
+        sourceExternalId: `bulk-a-${suffix}`,
+        canonicalUrl: `https://example.test/bulk-a-${suffix}`,
+        slug: `bulk-a-${suffix}`,
+        title: 'Bulk Approve Job A',
+        employerName: 'Bulk Employer',
+        descriptionText: 'Bulk test job A.',
+        employmentType: 'FULL_TIME',
+        reviewStatus: 'PENDING',
+        contentHash: `bulk-a-${suffix}`,
+        isDemo: false,
+      },
+    });
+    const jobB = await prisma.job.create({
+      data: {
+        sourceId,
+        sourceExternalId: `bulk-b-${suffix}`,
+        canonicalUrl: `https://example.test/bulk-b-${suffix}`,
+        slug: `bulk-b-${suffix}`,
+        title: 'Bulk Approve Job B',
+        employerName: 'Bulk Employer',
+        descriptionText: 'Bulk test job B.',
+        employmentType: 'CONTRACT',
+        reviewStatus: 'PENDING',
+        contentHash: `bulk-b-${suffix}`,
+        isDemo: false,
+      },
+    });
+    const notFoundId = randomUUID();
+
+    const approve = await editorAgent
+      .post('/api/v1/admin/jobs/bulk-approve')
+      .set('x-csrf-token', editorCsrf)
+      .send({ ids: [jobA.id, jobB.id, pendingJobId, notFoundId] });
+    expect(approve.status).toBe(200);
+    expect(approve.body.data).toMatchObject({ requested: 4, approved: 2, skipped: 2 });
+    const reasons = Object.fromEntries(
+      approve.body.data.results.map((r: { id: string; result: string; reason?: string }) => [r.id, r]),
+    );
+    expect(reasons[jobA.id].result).toBe('approved');
+    expect(reasons[pendingJobId]).toMatchObject({ result: 'skipped', reason: 'already_approved' });
+    expect(reasons[notFoundId]).toMatchObject({ result: 'skipped', reason: 'not_found' });
+
+    const [a, b] = await Promise.all([
+      prisma.job.findUnique({ where: { id: jobA.id }, select: { reviewStatus: true } }),
+      prisma.job.findUnique({ where: { id: jobB.id }, select: { reviewStatus: true } }),
+    ]);
+    expect(a?.reviewStatus).toBe('APPROVED');
+    expect(b?.reviewStatus).toBe('APPROVED');
+
+    const approveAudit = await prisma.auditLog.findFirst({
+      where: { action: 'job.bulk_approved' },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(approveAudit?.safeMetadata).toMatchObject({ requested: 4, approved: 2, skipped: 2 });
+
+    const reject = await editorAgent
+      .post('/api/v1/admin/jobs/bulk-reject')
+      .set('x-csrf-token', editorCsrf)
+      .send({ ids: [jobA.id, jobB.id, notFoundId], reason: 'bulk test rejection' });
+    expect(reject.status).toBe(200);
+    expect(reject.body.data).toMatchObject({ requested: 3, rejected: 2, skipped: 1 });
+
+    const rejectAgain = await editorAgent
+      .post('/api/v1/admin/jobs/bulk-reject')
+      .set('x-csrf-token', editorCsrf)
+      .send({ ids: [jobA.id] });
+    expect(rejectAgain.status).toBe(200);
+    expect(rejectAgain.body.data).toMatchObject({ requested: 1, rejected: 0, skipped: 1 });
+    expect(rejectAgain.body.data.results[0]).toMatchObject({ result: 'skipped', reason: 'already_rejected' });
+
+    const rejectedRows = await prisma.job.findMany({
+      where: { id: { in: [jobA.id, jobB.id] } },
+      select: { reviewStatus: true },
+    });
+    expect(rejectedRows.every((j) => j.reviewStatus === 'REJECTED')).toBe(true);
+
+    const empty = await editorAgent
+      .post('/api/v1/admin/jobs/bulk-approve')
+      .set('x-csrf-token', editorCsrf)
+      .send({ ids: [] });
+    expect(empty.status).toBe(400);
+    expect(empty.body.error.code).toBe('VALIDATION_ERROR');
+
+    const tooMany = await editorAgent
+      .post('/api/v1/admin/jobs/bulk-approve')
+      .set('x-csrf-token', editorCsrf)
+      .send({ ids: Array.from({ length: 101 }, () => randomUUID()) });
+    expect(tooMany.status).toBe(400);
+
+    const duplicates = await editorAgent
+      .post('/api/v1/admin/jobs/bulk-approve')
+      .set('x-csrf-token', editorCsrf)
+      .send({ ids: [jobB.id, jobB.id] });
+    expect(duplicates.status).toBe(400);
+
+    await prisma.auditLog.deleteMany({
+      where: { action: { in: ['job.bulk_approved', 'job.bulk_rejected'] } },
+    });
+  });
+
   it('lists import runs', async () => {
     const res = await editorAgent.get('/api/v1/admin/import-runs').set('x-csrf-token', editorCsrf);
     expect(res.status).toBe(200);
