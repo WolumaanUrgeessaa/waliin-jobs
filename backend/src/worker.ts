@@ -8,25 +8,35 @@ import {
   getQueueConnection,
 } from './lib/queues.js';
 import { closePrisma } from './lib/prisma.js';
-import { runImportRun } from './ingestion/pipeline.js';
+import { runImportRun, runScheduledImport } from './ingestion/pipeline.js';
 import { markPublicationFailedAfterRetries, processPublication } from './telegram/publish.js';
 
 const workers: Worker[] = [];
 
 const ingestionWorker = new Worker(
   INGESTION_QUEUE,
-  async (job: Job<{ sourceId?: string; runId?: string }>) => {
-    const runId = job.data.runId;
-    if (!runId) {
-      logger.warn({ jobId: job.id }, 'ingestion job missing runId; skipping');
-      return { ok: false, skipped: true };
+  async (job: Job<{ sourceId?: string; runId?: string; scheduled?: boolean }>) => {
+    if (job.data.runId) {
+      const result = await runImportRun(job.data.runId);
+      logger.info(
+        { jobId: job.id, runId: job.data.runId, status: result.status, created: result.createdCount, updated: result.updatedCount },
+        'ingestion run finished',
+      );
+      return result;
     }
-    const result = await runImportRun(runId);
-    logger.info(
-      { jobId: job.id, runId, status: result.status, created: result.createdCount, updated: result.updatedCount },
-      'ingestion run finished',
-    );
-    return result;
+    if (job.data.scheduled && job.data.sourceId) {
+      const result = await runScheduledImport(job.data.sourceId);
+      if (!result) {
+        return { ok: false, skipped: true };
+      }
+      logger.info(
+        { jobId: job.id, sourceId: job.data.sourceId, status: result.status, created: result.createdCount, updated: result.updatedCount },
+        'scheduled ingestion run finished',
+      );
+      return result;
+    }
+    logger.warn({ jobId: job.id }, 'ingestion job missing runId/sourceId; skipping');
+    return { ok: false, skipped: true };
   },
   { connection: getQueueConnection(), concurrency: 1 },
 );

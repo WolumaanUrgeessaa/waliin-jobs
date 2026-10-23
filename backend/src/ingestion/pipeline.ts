@@ -9,6 +9,7 @@ import { applyFreshnessAfterRun } from './freshness.js';
 import { acquireSourceLock, releaseSourceLock } from './lock.js';
 import { contentHashOf } from './normalize.js';
 import { safeFetch } from './httpClient.js';
+import { robotsGuard } from './robots.js';
 import type { NormalizedListing, SafeHttpClient } from './types.js';
 
 export interface ImportRunResult {
@@ -35,9 +36,9 @@ export function safeErrorMessage(err: unknown): string {
 
 function makeHttpClient(sourceRateLimit: number | null): SafeHttpClient {
   const minIntervalMs = sourceRateLimit && sourceRateLimit > 0 ? Math.ceil(60_000 / sourceRateLimit) : 1000;
-  return {
+  return robotsGuard({
     get: (url, options) => safeFetch(url, { headers: options?.headers, minIntervalMs }),
-  };
+  });
 }
 
 async function upsertListing(
@@ -283,4 +284,29 @@ export async function scheduleNextRun(sourceId: string, lastStatus: ImportRunRes
     { sourceId, scheduled: true },
     { delay: delayMs, removeOnComplete: 100, removeOnFail: 500 },
   );
+}
+
+export async function runScheduledImport(sourceId: string): Promise<ImportRunResult | null> {
+  if (!env.JOB_COLLECTION_ENABLED) {
+    logger.info({ sourceId }, 'scheduled import skipped: JOB_COLLECTION_ENABLED is off');
+    return null;
+  }
+  const source = await prisma.jobSource.findUnique({ where: { id: sourceId } });
+  if (!source) {
+    logger.warn({ sourceId }, 'scheduled import skipped: source not found');
+    return null;
+  }
+  if (!source.enabled || source.permissionStatus !== 'PERMITTED') {
+    logger.info(
+      { sourceId, enabled: source.enabled, permissionStatus: source.permissionStatus },
+      'scheduled import skipped: source not eligible',
+    );
+    return null;
+  }
+  const run = await prisma.importRun.create({
+    data: { sourceId, status: 'PENDING', triggeredByUserId: null },
+    select: { id: true },
+  });
+  logger.info({ sourceId, runId: run.id }, 'scheduled import run created');
+  return runImportRun(run.id);
 }

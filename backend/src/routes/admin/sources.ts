@@ -5,6 +5,7 @@ import { env } from '../../config/env.js';
 import { INGESTION_QUEUE, getQueue } from '../../lib/queues.js';
 import { getAdapter } from '../../ingestion/adapters/index.js';
 import { safeFetch } from '../../ingestion/httpClient.js';
+import { robotsGuard } from '../../ingestion/robots.js';
 import { ApiError } from '../../middleware/errorHandler.js';
 import { writeAuditLog } from '../../utils/audit.js';
 import { httpUrl } from '../../utils/url.js';
@@ -113,14 +114,14 @@ adminSourcesRouter.post('/:id/test', async (req, res, next) => {
     try {
       const adapter = getAdapter(source.sourceType);
       const config = adapter.validateConfig(source.integrationConfig);
-      const client = {
+      const client = robotsGuard({
         get: (url: string, options?: { headers?: Record<string, string> }) =>
           safeFetch(url, {
             headers: options?.headers,
             minIntervalMs: source.rateLimit && source.rateLimit > 0 ? Math.ceil(60_000 / source.rateLimit) : 1000,
             retries: 0,
           }),
-      };
+      });
       const result = await adapter.testConnection(source.baseUrl, config, client);
       await writeAuditLog({
         req,
