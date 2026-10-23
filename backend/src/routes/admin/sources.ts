@@ -13,6 +13,14 @@ import type { Prisma } from '../../generated/prisma/client.js';
 
 export const adminSourcesRouter = Router();
 
+function uuidOr404(id: string): string {
+  const valid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+  if (!valid) {
+    throw new ApiError(404, 'Not found', 'NOT_FOUND');
+  }
+  return id;
+}
+
 const sourceTypeValues = ['API', 'RSS', 'CSV', 'HTML', 'MANUAL'] as const;
 const permissionValues = ['PENDING_REVIEW', 'PERMITTED', 'DENIED'] as const;
 
@@ -66,6 +74,21 @@ adminSourcesRouter.get('/', async (_req, res, next) => {
   }
 });
 
+adminSourcesRouter.get('/:id', async (req, res, next) => {
+  try {
+    const source = await prisma.jobSource.findUnique({
+      where: { id: uuidOr404(req.params.id) },
+      select: { ...sourceSelect, integrationConfig: true },
+    });
+    if (!source) {
+      throw new ApiError(404, 'Source not found', 'NOT_FOUND');
+    }
+    res.json({ data: source });
+  } catch (err) {
+    next(err);
+  }
+});
+
 adminSourcesRouter.post('/', async (req, res, next) => {
   try {
     const body = createSourceSchema.parse(req.body);
@@ -87,7 +110,7 @@ adminSourcesRouter.patch('/:id', async (req, res, next) => {
       throw new ApiError(400, 'No fields to update', 'BAD_REQUEST');
     }
     const source = await prisma.jobSource.update({
-      where: { id: req.params.id },
+      where: { id: uuidOr404(req.params.id) },
       data: { ...body, integrationConfig: body.integrationConfig as Prisma.InputJsonValue | undefined },
       select: sourceSelect,
     });
@@ -106,7 +129,7 @@ adminSourcesRouter.patch('/:id', async (req, res, next) => {
 
 adminSourcesRouter.post('/:id/test', async (req, res, next) => {
   try {
-    const source = await prisma.jobSource.findUnique({ where: { id: req.params.id } });
+    const source = await prisma.jobSource.findUnique({ where: { id: uuidOr404(req.params.id) } });
     if (!source) {
       throw new ApiError(404, 'Source not found', 'NOT_FOUND');
     }
@@ -147,7 +170,7 @@ const runSchema = z.object({}).optional();
 adminSourcesRouter.post('/:id/run', async (req, res, next) => {
   try {
     runSchema.parse(req.body ?? {});
-    const source = await prisma.jobSource.findUnique({ where: { id: req.params.id } });
+    const source = await prisma.jobSource.findUnique({ where: { id: uuidOr404(req.params.id) } });
     if (!source) {
       throw new ApiError(404, 'Source not found', 'NOT_FOUND');
     }

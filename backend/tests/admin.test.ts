@@ -180,6 +180,16 @@ describe('admin workflow', () => {
     expect(list.body.data.some((s: { id: string }) => s.id === id)).toBe(true);
     expect(list.body.data[0]).not.toHaveProperty('integrationConfig');
 
+    const detail = await editorAgent.get(`/api/v1/admin/sources/${id}`).set('x-csrf-token', editorCsrf);
+    expect(detail.status).toBe(200);
+    expect(detail.body.data).toHaveProperty('integrationConfig');
+    expect(detail.body.data.baseUrl).toBe('https://example.test/feed');
+
+    const missing = await editorAgent
+      .get('/api/v1/admin/sources/does-not-exist')
+      .set('x-csrf-token', editorCsrf);
+    expect(missing.status).toBe(404);
+
     await prisma.jobSource.delete({ where: { id } });
   });
 
