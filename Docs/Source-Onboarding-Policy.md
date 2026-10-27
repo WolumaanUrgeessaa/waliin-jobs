@@ -11,25 +11,37 @@ This policy governs how a job source (portal, API, feed, employer page, or manua
 No source may be active without a recorded review. The platform ships with all real candidate
 sources disabled.
 
+**Permission basis (amendment 2026-10-27)**: for the Priority-1 Ethiopian portals audited on
+2026-10-27, the recorded permission basis is the **owner directive of 2026-10-22 combined with a
+`robots.txt` allow** for the paths collected. This is a two-key basis: the owner authorizes
+aggregation *and* the publisher's crawl policy permits the fetch. Both keys must hold continuously;
+if either changes (owner revokes, robots starts disallowing the path), the source is disabled
+immediately. Attribution (`attributionText`) and canonical link-back are mandatory conditions of
+the directive. Full audit evidence lives in `Docs/Collection-Sources.md`.
+
 ## 1. Candidate registry
 
 Candidate sources named in the proposal. Candidates only — this project does **not** assert that
-they offer a free API or authorize scraping.
+they offer a free API or authorize scraping. Status reflects the 2026-10-27 live audit
+(`Docs/Collection-Sources.md`):
 
-| Source | Status | Method (intended) | Notes |
+| Source | Status | Method (audited) | Notes |
 |---|---|---|---|
-| Ethiojobs | `PENDING_REVIEW`, disabled | TBD during review (official API / RSS first) | Record canonical base URL, terms URL, robots.txt URL during review. |
-| HaHuJobs | `PENDING_REVIEW`, disabled | TBD during review | Record canonical base URL, terms URL, robots.txt URL during review. |
-| Ethiopian Reporter Jobs | `PENDING_REVIEW`, disabled | TBD during review | Record canonical base URL, terms URL, robots.txt URL during review. |
-| Josad | `PENDING_REVIEW`, disabled | TBD during review | Record canonical base URL, terms URL, robots.txt URL during review. |
+| Ethiojobs | `PERMITTED`, **disabled** | HTML — Next.js `__NEXT_DATA__` pagination | Owner directive 2026-10-22 + robots allow (checked 2026-10-27). Attribution + canonical link-back required. See `Docs/Collection-Sources.md` §2. |
+| Ethiopian Reporter Jobs | `PERMITTED`, **disabled** | HTML — sitemap index → `job-sitemap1..11` + SSR/JSON-LD selectors | Owner directive 2026-10-22 + robots allow (checked 2026-10-27). ⚠️ Cloudflare 403 challenge observed; re-run `/test` before enabling. See `Docs/Collection-Sources.md` §3. |
+| Ezega | `PENDING_REVIEW` — **DEFERRED** | None (no server-rendered listing, no feed) | Not a permission denial; robots allow `/` but no discovery method exists. See `Docs/Collection-Sources.md` §4. |
+| HaHuJobs | `PENDING_REVIEW` — **DEFERRED** | None (Nuxt SSR-off; GraphQL is POST-only, 3rd-party scraped data) | Not a permission denial; requires POST-adapter decision + provenance review. See `Docs/Collection-Sources.md` §5. |
+| Josad | `PENDING_REVIEW`, disabled | TBD during review (official API / RSS first) | Record canonical base URL, terms URL, robots.txt URL during review. |
 | Employer career pages (individual) | `PENDING_REVIEW`, disabled | One registry entry per employer after review | Register each employer page separately with its own permission record. |
 | NGO / development recruitment pages | `PENDING_REVIEW`, disabled | One registry entry per organization after review | Register each organization page separately with its own permission record. |
 | Official public-sector vacancy pages | `PENDING_REVIEW`, disabled | One registry entry per ministry/agency after review | Public availability does not imply republication rights; review required. |
 
-Seeded candidate entries use `https://review-pending.invalid/...` base URLs (RFC 2606 `.invalid`
-TLD — guaranteed non-resolvable) so an accidental enable can never produce network traffic. The
-real canonical base URL must be recorded as part of the review, before `POST /admin/sources/:id/test`
-can succeed.
+Seeded placeholder entries for unaudited candidates use `https://review-pending.invalid/...` base
+URLs (RFC 2606 `.invalid` TLD — guaranteed non-resolvable) so an accidental enable can never produce
+network traffic. The real canonical base URL must be recorded as part of the review, before
+`POST /admin/sources/:id/test` can succeed. Sources that complete review (Ethiojobs, Ethiopian
+Reporter Jobs) carry their real base URL, terms/robots URLs, attribution, and collection config —
+but remain `enabled = false`; enablement is always an explicit admin action, never a reseed.
 
 ## 2. Onboarding checklist (per source)
 

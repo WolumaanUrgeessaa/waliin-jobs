@@ -1,4 +1,5 @@
 import { EmploymentType, ExperienceLevel, PermissionStatus, ReviewStatus, SourceType } from '../generated/prisma/client.js';
+import type { Prisma } from '../generated/prisma/client.js';
 import { loadEnv } from '../config/env.js';
 import { hashPassword } from '../lib/password.js';
 import { logger } from '../lib/logger.js';
@@ -186,28 +187,139 @@ interface CandidateSourceInput {
   name: string;
   baseUrl: string;
   notes: string;
+  sourceType?: SourceType;
+  permissionStatus?: PermissionStatus;
+  termsUrl?: string | null;
+  robotsTxtUrl?: string | null;
+  attributionText?: string | null;
+  scheduleMinutes?: number;
+  rateLimit?: number | null;
+  integrationConfig?: Record<string, unknown> | null;
 }
 
-// Proposal §18 candidates — disabled, PENDING_REVIEW, non-resolvable placeholder URLs.
-// The real canonical base URL + terms/robots URLs must be recorded during review.
+const POLICY_REF = 'Docs/Source-Onboarding-Policy.md';
+
+// Real onboarding records created from the 2026-10-27 live audit. All are
+// enabled=false: enablement happens via admin PATCH / DB, never via reseed
+// (upsert below uses update: {} so admin edits are never overwritten).
 const CANDIDATE_SOURCES: CandidateSourceInput[] = [
   {
-    name: 'Ethiojobs (candidate — pending review)',
-    baseUrl: 'https://review-pending.invalid/ethiojobs',
+    name: 'Ethiojobs',
+    baseUrl: 'https://ethiojobs.net/jobs',
+    sourceType: SourceType.HTML,
+    permissionStatus: PermissionStatus.PERMITTED,
+    termsUrl: 'https://ethiojobs.net/terms-of-service',
+    robotsTxtUrl: 'https://ethiojobs.net/robots.txt',
+    attributionText: 'All rights belong to the original publisher (ethiojobs.net).',
+    scheduleMinutes: 360,
+    rateLimit: 10,
+    integrationConfig: {
+      discovery: {
+        type: 'nextData',
+        url: 'https://ethiojobs.net/jobs',
+        pageParam: 'page',
+        startPage: 1,
+        maxPages: 17,
+        itemPath: 'props.pageProps.jobs.data',
+        urlTemplate: 'https://ethiojobs.net/job/{slug}',
+        maxUrls: 200,
+      },
+      detail: {
+        source: 'nextDataItem',
+        fields: {
+          externalId: { path: 'slug' },
+          title: { path: 'title' },
+          employer: { path: 'company.name' },
+          descriptionHtml: { path: 'description' },
+          region: { path: 'state' },
+          postedAt: { path: 'date_published' },
+          deadlineAt: { path: 'date_expiry' },
+          applyUrl: { path: 'career_page_link' },
+        },
+      },
+    },
     notes:
-      'Candidate source per proposal §18. Disabled pending permission review: record canonical base URL, terms URL, robots.txt URL, owner/contact, intended fields; prefer official API/RSS/partnership first. See Docs/Source-Onboarding-Policy.md.',
+      'Owner directive 2026-10-22 + robots.txt allow (Allow: / with /auth/*, /api/*, /users/* disallowed; checked 2026-10-27). PERMITTED for aggregation with attribution and canonical link-back. Discovery: Next.js __NEXT_DATA__ pagination on /jobs (?page=N always set, 12 jobs/page, base == page 1 == page 0); detail fields come straight from the listing payload (no detail-page fetches); externalId = slug because the encrypted `id` blob is unstable across fetches. applyUrl = career_page_link (often empty -> null). sitemap-jobs.xml returns 524; api.ethiojobs.net returns 401 (auth API, out of scope). Rate limit 10/min, schedule 360 min, backfill cap 200 jobs/run. See Docs/Collection-Sources.md and ' +
+      POLICY_REF +
+      '.',
   },
   {
-    name: 'HaHuJobs (candidate — pending review)',
-    baseUrl: 'https://review-pending.invalid/hahujobs',
+    name: 'Ethiopian Reporter Jobs',
+    baseUrl: 'https://www.ethiopianreporterjobs.com/',
+    sourceType: SourceType.HTML,
+    permissionStatus: PermissionStatus.PERMITTED,
+    termsUrl: 'https://www.ethiopianreporterjobs.com/terms-and-conditions/',
+    robotsTxtUrl: 'https://www.ethiopianreporterjobs.com/robots.txt',
+    attributionText: 'All rights belong to the original publisher (ethiopianreporterjobs.com).',
+    scheduleMinutes: 360,
+    rateLimit: 10,
+    integrationConfig: {
+      discovery: {
+        type: 'sitemapIndex',
+        url: 'https://www.ethiopianreporterjobs.com/sitemap_index.xml',
+        childPattern: 'job-sitemap',
+        urlPattern: '/jobs/',
+        maxUrls: 200,
+      },
+      detail: {
+        source: 'page',
+        selectors: {
+          title: { selector: '.careerfy-jobdetail-content-section h1' },
+          employer: { selector: '.careerfy-jobdetail-content-section strong a', regex: '@?\\s*(.+)' },
+          employmentType: { selector: '.careerfy-jobdetail-content-section span' },
+          description: { selector: '.jobsearch-description', html: true },
+          postedAt: {
+            selector: 'script[type="application/ld+json"]',
+            regex: '"datePosted"\\s*:\\s*"([^"]+)"',
+          },
+          deadlineAt: {
+            selector: 'script[type="application/ld+json"]',
+            regex: '"validThrough"\\s*:\\s*"([0-9]{4}-[0-9]{2}-[0-9]{2})"',
+          },
+          region: {
+            selector: 'script[type="application/ld+json"]',
+            regex: '"addressRegion"\\s*:\\s*"([^"]+)"',
+          },
+          externalId: { selector: 'link[rel="canonical"]', attr: 'href', regex: '/jobs/(\\d+)' },
+        },
+      },
+    },
     notes:
-      'Candidate source per proposal §18. Disabled pending permission review: record canonical base URL, terms URL, robots.txt URL, owner/contact, intended fields; prefer official API/RSS/partnership first. See Docs/Source-Onboarding-Policy.md.',
+      'Owner directive 2026-10-22 + robots.txt allow (checked 2026-10-27; robots disallows only wp-admin, wc-logs and jobsearch_pmedia uploads). PERMITTED with attribution and canonical link-back. Discovery: sitemap_index.xml -> job-sitemap1..11 (childPattern "job-sitemap" matches only those of 51 children; job-sitemap1 holds the newest jobs), cap 200 URLs. Detail: SSR selectors + JSON-LD regexes; deadlineAt captures the DATE ONLY because the raw validThrough value ("2026-10-26 T21:00 ") is not a valid JS date; externalId from link[rel=canonical] /jobs/(\\d+); applyUrl not collectable (login-gated "Login to Apply Job"). CAUTION: Cloudflare bot challenge (403 "Just a moment...") observed 2026-10-27 after rapid manual probing — re-run POST /admin/sources/:id/test before enabling. Rate limit 10/min, schedule 360 min, backfill cap 200 jobs/run. See Docs/Collection-Sources.md and ' +
+      POLICY_REF +
+      '.',
   },
   {
-    name: 'Ethiopian Reporter Jobs (candidate — pending review)',
-    baseUrl: 'https://review-pending.invalid/ethiopian-reporter-jobs',
+    name: 'Ezega (deferred)',
+    baseUrl: 'https://www.ezega.com/Jobs/',
+    sourceType: SourceType.HTML,
+    permissionStatus: PermissionStatus.PENDING_REVIEW,
+    termsUrl: null,
+    robotsTxtUrl: 'https://www.ezega.com/robots.txt',
+    attributionText: null,
+    scheduleMinutes: 360,
+    rateLimit: 10,
+    integrationConfig: null,
     notes:
-      'Candidate source per proposal §18. Disabled pending permission review: record canonical base URL, terms URL, robots.txt URL, owner/contact, intended fields; prefer official API/RSS/partnership first. See Docs/Source-Onboarding-Policy.md.',
+      'DEFERRED at review 2026-10-27 — no working discovery method, not a permission denial. robots.txt allows / (Content-Signal search=yes; /Jobs/ browse paths not disallowed) but: category/region browse pages return 200 with ZERO rendered job links (ASP.NET postback, listing is not server-rendered); sitemap contains no job URLs; RSS/Atom feeds 404; Googlebot and browser-UA probes render no listings either. Terms/privacy pages all 404 (only /AboutUs and /ContactUs resolve). Re-evaluate if a server-rendered listing or official feed appears. See Docs/Collection-Sources.md and ' +
+      POLICY_REF +
+      '.',
+  },
+  {
+    name: 'HaHuJobs (deferred)',
+    baseUrl: 'https://www.hahu.jobs/',
+    sourceType: SourceType.HTML,
+    permissionStatus: PermissionStatus.PENDING_REVIEW,
+    termsUrl: 'https://www.hahu.jobs/privacy-policy',
+    robotsTxtUrl: 'https://www.hahu.jobs/robots.txt',
+    attributionText: null,
+    scheduleMinutes: 360,
+    rateLimit: 10,
+    integrationConfig: null,
+    notes:
+      'DEFERRED at review 2026-10-27 — structural mismatch, not a permission denial. Public site is a Nuxt SSR-off shell (no server-rendered listing markup). A public Hasura GraphQL endpoint (https://graph.aggregator.hahu.jobs/v1/graphql) responds to POST with introspection and a structured `jobs` table (95 fields), but: our safe HTTP client is GET/HEAD only by design; the records are scraped 3rd-party copies (scraped_at, source=ethiojobs/ethiopian_reporter_jobs) with many null posted_on/url/location values; the graph host serves no robots.txt (404). Would require a deliberate POST/GraphQL adapter decision plus provenance review. See Docs/Collection-Sources.md and ' +
+      POLICY_REF +
+      '.',
   },
   {
     name: 'Josad (candidate — pending review)',
@@ -233,6 +345,13 @@ const CANDIDATE_SOURCES: CandidateSourceInput[] = [
     notes:
       'Placeholder category per proposal §18. Register each ministry/agency vacancy page as its own source; public availability does not imply republication rights. See Docs/Source-Onboarding-Policy.md.',
   },
+];
+
+// Original §18 placeholder rows superseded by the real onboarding records above.
+const SUPERSEDED_PLACEHOLDER_NAMES = [
+  'Ethiojobs (candidate — pending review)',
+  'HaHuJobs (candidate — pending review)',
+  'Ethiopian Reporter Jobs (candidate — pending review)',
 ];
 
 export async function runSeed(): Promise<void> {
@@ -265,6 +384,19 @@ export async function runSeed(): Promise<void> {
     },
   });
 
+  // The §18 placeholder rows for sources that now have real onboarding records
+  // are removed — but only when nothing references them (a source with jobs must
+  // never be deleted out from under them).
+  for (const name of SUPERSEDED_PLACEHOLDER_NAMES) {
+    const existing = await prisma.jobSource.findUnique({ where: { name } });
+    if (!existing) continue;
+    const jobCount = await prisma.job.count({ where: { sourceId: existing.id } });
+    if (jobCount === 0) {
+      await prisma.jobSource.delete({ where: { name } });
+      logger.info({ name }, 'seed: removed superseded placeholder job source');
+    }
+  }
+
   for (const candidate of CANDIDATE_SOURCES) {
     await prisma.jobSource.upsert({
       where: { name: candidate.name },
@@ -272,10 +404,15 @@ export async function runSeed(): Promise<void> {
       create: {
         name: candidate.name,
         baseUrl: candidate.baseUrl,
-        sourceType: SourceType.HTML,
-        permissionStatus: PermissionStatus.PENDING_REVIEW,
-        enabled: false,
-        scheduleMinutes: env.DEFAULT_SOURCE_INTERVAL_MINUTES,
+        sourceType: candidate.sourceType ?? SourceType.HTML,
+        permissionStatus: candidate.permissionStatus ?? PermissionStatus.PENDING_REVIEW,
+        enabled: false, // enablement is an explicit admin action, never a reseed
+        scheduleMinutes: candidate.scheduleMinutes ?? env.DEFAULT_SOURCE_INTERVAL_MINUTES,
+        rateLimit: candidate.rateLimit ?? null,
+        termsUrl: candidate.termsUrl ?? null,
+        robotsTxtUrl: candidate.robotsTxtUrl ?? null,
+        attributionText: candidate.attributionText ?? null,
+        integrationConfig: (candidate.integrationConfig ?? undefined) as Prisma.InputJsonValue | undefined,
         notes: candidate.notes,
       },
     });

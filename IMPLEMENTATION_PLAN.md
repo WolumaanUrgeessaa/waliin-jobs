@@ -123,6 +123,36 @@ Goal: clean install, migrations, seed, lint/typecheck/build pass; runnable API +
 - [x] 7.5 Deployment smoke-test checklist (clean setup: install → migrate → seed/bootstrap → test → start).
 - [x] 7.6 **Gate:** smoke test executed locally against production build with documented commands.
 
+## Phase 8 — Track B: real-source collection readiness (2026-10-27)
+
+Owner-directed continuation after Phase 7: fix the dead scheduled chain, add robots enforcement,
+build the config-driven HTML adapter, improve admin source/job tooling, and onboard the Priority-1
+Ethiopian portals with recorded permission evidence.
+
+- [x] 8.1 (B1) Fix scheduled collection chain: worker-created `ImportRun` per due source with
+  enabled/PERMITTED/`JOB_COLLECTION_ENABLED` gates + per-source Redis lock.
+- [x] 8.2 (B2) robots.txt enforcement in the ingestion pipeline (fail-open on fetch error/5xx,
+  4xx = allow-all, per-run recheck, UA `WaliinJobs/1.0 (...)`).
+- [x] 8.3 (B3) Config-driven HTML adapter: `sitemap` / `sitemapIndex` / `listing` discovery +
+  CSS-selector detail extraction, fixture-tested.
+- [x] 8.4 (B3b) `nextData` discovery + `nextDataItem` detail mode: Next.js `#__NEXT_DATA__`
+  pagination (`pageParam`, `startPage`, `maxPages`, `itemPath`, `{placeholder}` URL template,
+  `urlPattern`, `maxUrls`) with dot-path field mapping (regex/prefix/suffix/numeric coercion),
+  no detail fetches; config cross-validation. 38 fixture tests.
+- [x] 8.5 (B4) Admin sources UI: detail endpoint returning `integrationConfig` (list omits it) +
+  edit panel (schedule, rate limit, terms/robots URLs, attribution, notes, JSON config).
+- [x] 8.6 (B5) Admin jobs bulk approve/reject: per-id results, single audit entry, best-effort
+  Telegram publication, checkbox multi-select UI with 100-id chunking.
+- [x] 8.7 (B7) Live audit of Priority-1 portals (2026-10-27) + seed onboarding records:
+  Ethiojobs and Ethiopian Reporter Jobs `PERMITTED` (owner directive 2026-10-22 + robots allow)
+  with real base/terms/robots/attribution/config but `enabled=false`; Ezega and HaHuJobs
+  **DEFERRED** with documented technical reasons (no permission denial); superseded §18
+  placeholder rows removed (only when unreferenced by jobs); `Docs/Collection-Sources.md` audit
+  record; onboarding policy amended with the two-key permission basis.
+- [x] 8.8 **Gate:** backend lint/typecheck/tests green (151 tests incl. 38 HTML-adapter +
+  6 seed-registry tests); every seeded source `enabled=false`; PERMITTED sources carry
+  terms/robots/notes evidence; no source can run without explicit admin enable.
+
 ---
 
 ## Progress Log
@@ -142,3 +172,7 @@ Goal: clean install, migrations, seed, lint/typecheck/build pass; runnable API +
 | 2026-10-22 | Phase 5.1-5.4 | Source onboarding shipped: Docs/Source-Onboarding-Policy.md (§18 checklist, candidate registry, enablement procedure, attribution/takedown rules, review template); seed registers 7 candidate sources (Ethiojobs, HaHuJobs, Ethiopian Reporter Jobs, Josad, employer/NGO/public-sector categories) all disabled + PENDING_REVIEW with non-resolvable https://review-pending.invalid/ URLs as tripwire; seed gate test asserts disabled+unpermitted+notes reference policy. Runtime gate: admin sources registry lists method+permission+attribution, active_without_permission=0. Gates: backend lint ? tsc ? vitest **80/80** build ?. **Phase 5 complete.** |
 | 2026-10-22 | Phase 6.1-6.5 | Hardening shipped: backend/tests/security.test.ts (11 tests: SSRF scheme/private-range blocks incl. metadata IP, javascript:/data: URL rejection on admin jobs+sources schemas and ingestion normalization, script-tag neutralization + inert JSON XSS storage, 401/403 auth+CSRF, SQLi-style params safe with table intact, login 429 throttle last); httpUrl() Zod schema in backend/src/utils/url.ts wired into admin sources+jobs routers; canonicalizeUrl rejects non-http(s); ApplyButton href guard; SEO canonical on /jobs + home, paginated sitemap (50/page, 20 pages max) verified excluding EXPIRED jobs, admin layout noindex. Docs: Backup-Runbook.md, Operator-Runbook.md, Telegram-Runbook.md, Known-Limitations.md. Smoke: both canonicals present, admin robots noindex, sitemap 42 URLs, expired slug excluded, job detail 200. Gates: backend lint pass tsc pass vitest 91/91 build pass; frontend lint pass tsc pass build pass. **Phase 6 complete.** |
 | 2026-10-22 | Phase 7.1-7.6 | Deployment hardening shipped: Docs/Deployment-Environment.md (secrets never in git - verified git check-ignore; fail-fast env validation incl. production placeholder hard-stops; rotation runbooks; CORS=WEB_BASE_URL note), Docs/Reverse-Proxy-Runbook.md (nginx TLS sample, trust proxy hop=1, health probes /health/live+/health/ready, launch order), Docs/Monitoring-Runbook.md (pino field reference, redaction guarantees, queue-depth alerts for job-import+telegram-publish, source/publication signals), Docs/Deployment-Smoke-Checklist.md (A-G clean-setup checklist). Backup/rollback already in Backup-Runbook.md (7.4). Gate 7.6: production-build smoke executed locally - backend npm run build -> dist/, API+worker started with NODE_ENV=production + real secrets (placeholder hard-stop verified), next start; 14/14 checklist rows PASS (health 200s, jobs API+detail, admin login 200 session+csrf, authed admin read 200 via curl - PS Invoke-WebRequest drops manual Cookie headers, harness quirk only, unauth 401, canonicals, JSON-LD, sitemap 42 active-only w/ expired excluded, admin noindex, collection gate 0 new import runs, telegram 0 SENT + admin page 200). Post-smoke backend vitest 91/91 still green. Worker drained leftover test-queue entries as NOT_FOUND (deleted rows, no sends). **Phase 7 complete.** |
+| 2026-10-27 | Phase 8.1-8.2 (B1-B2) | Scheduled-chain fix + robots enforcement: worker now creates an ImportRun per due source (gates: source enabled + PERMITTED + JOB_COLLECTION_ENABLED, per-source Redis lock, DEFAULT_SOURCE_INTERVAL_MINUTES cadence); ingestion pipeline re-checks robots.txt per run (UA `WaliinJobs/1.0 (job aggregator; contact: ...)`; fail-open on fetch error/5xx, 4xx = allow-all). Backend suite fully green at each step. Commits `98acd55` (+ Baskerville UI `593034a`). |
+| 2026-10-27 | Phase 8.3-8.5 (B3-B5) | Config-driven HTML adapter (`sitemap`/`sitemapIndex`/`listing` discovery + CSS-selector detail, 18 fixture tests, commit `ea753ff`); admin sources detail endpoint + edit panel incl. integrationConfig JSON editor (commit `7bfda20`); admin jobs bulk approve/reject (per-id results, one audit entry, best-effort Telegram, checkbox multi-select with 100-id chunking, commit `b8543e7`). |
+| 2026-10-27 | Phase 8.4 (B3c) | `nextData` discovery + `nextDataItem` detail mode added to the HTML adapter: Next.js `#__NEXT_DATA__` pagination (pageParam/startPage≥0/maxPages/itemPath/`{placeholder}` URL template with URL-encoding/urlPattern/maxUrls; stop on empty page, no-new-urls page, or non-2xx after page 1) + dot-path field mapping mirroring the API adapter (regex/prefix/suffix/numeric coercion, no detail fetches). Config cross-validation (nextData ⇔ nextDataItem, urlTemplate placeholder required, fields.title required, selectors required for page/listingItem). htmlAdapter tests 18→38, all green; lint/tsc clean. |
+| 2026-10-27 | Phase 8.7 (B7) | Live audit of Priority-1 portals + seed onboarding records. **Ethiojobs** PERMITTED: robots allow (checked 2026-10-27), `__NEXT_DATA__` pagination 12/page (base≡page1), externalId=slug (encrypted `id` unstable), sitemap-jobs 524 + api 401 documented. **Ethiopian Reporter Jobs** PERMITTED: robots allow, sitemap index → job-sitemap1..11 (childPattern; job-sitemap1 = newest 200 URLs), selectors + JSON-LD regexes cheerio-verified (deadlineAt date-only: raw validThrough `"2026-10-26 T21:00 "` invalid Date; externalId from canonical `/jobs/(\d+)`; applyUrl login-gated → omitted); Cloudflare 403 "Just a moment..." challenge on all UAs observed post-audit — `/test` must pass before enabling. **Ezega DEFERRED** (robots allow + Content-Signal search=yes, but zero server-rendered job links / no job sitemap / feeds 404 / terms 404). **HaHuJobs DEFERRED** (Nuxt SSR-off shell; public Hasura GraphQL is POST-only vs GET/HEAD-only client, records are scraped 3rd-party copies, graph-host robots 404). Seed now writes real records (enabled=false, PERMITTED + terms/robots/attribution/rateLimit 10/schedule 360/full integrationConfig) and removes superseded §18 placeholder rows when unreferenced; new `Docs/Collection-Sources.md`; onboarding policy amended (two-key basis: owner directive 2026-10-22 + robots allow). Seed tests rewritten (6 tests). **Gate:** backend lint ✅ tsc ✅ vitest **151/151** ✅ — every seeded source enabled=false, PERMITTED sources carry permission evidence. |

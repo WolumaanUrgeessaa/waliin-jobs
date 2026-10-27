@@ -295,6 +295,372 @@ describe('HTML adapter listingItem detail source', () => {
   });
 });
 
+describe('HTML adapter nextData config validation', () => {
+  const validConfig = {
+    discovery: {
+      type: 'nextData' as const,
+      url: 'https://board.test/jobs',
+      itemPath: 'props.pageProps.jobs.data',
+      urlTemplate: 'https://board.test/job/{slug}',
+    },
+    detail: {
+      source: 'nextDataItem' as const,
+      fields: { title: { path: 'title' } },
+    },
+  };
+
+  it('accepts a valid nextData config and applies defaults', () => {
+    const parsed = htmlAdapter.validateConfig(validConfig) as {
+      discovery: { pageParam: string; startPage: number; maxPages: number; maxUrls: number };
+    };
+    expect(parsed.discovery.pageParam).toBe('page');
+    expect(parsed.discovery.startPage).toBe(1);
+    expect(parsed.discovery.maxPages).toBe(10);
+    expect(parsed.discovery.maxUrls).toBe(200);
+  });
+
+  it('rejects nextDataItem detail source with non-nextData discovery', () => {
+    expect(() =>
+      htmlAdapter.validateConfig({
+        discovery: { type: 'sitemap' },
+        detail: { source: 'nextDataItem', fields: { title: { path: 'title' } } },
+      }),
+    ).toThrow(/nextDataItem/);
+  });
+
+  it('rejects nextData discovery with a selector-based detail source', () => {
+    expect(() =>
+      htmlAdapter.validateConfig({
+        discovery: {
+          type: 'nextData',
+          url: 'https://board.test/jobs',
+          itemPath: 'props.pageProps.jobs.data',
+          urlTemplate: 'https://board.test/job/{slug}',
+        },
+        detail: { selectors: { title: { selector: 'h1' } } },
+      }),
+    ).toThrow(/nextData/);
+  });
+
+  it('rejects a urlTemplate without a placeholder', () => {
+    expect(() =>
+      htmlAdapter.validateConfig({
+        ...validConfig,
+        discovery: { ...validConfig.discovery, urlTemplate: 'https://board.test/job/static' },
+      }),
+    ).toThrow(/\{placeholder\}/);
+  });
+
+  it('rejects nextDataItem without fields.title', () => {
+    expect(() =>
+      htmlAdapter.validateConfig({
+        ...validConfig,
+        detail: { source: 'nextDataItem', fields: { employer: { path: 'company.name' } } },
+      }),
+    ).toThrow(/fields\.title/);
+  });
+
+  it('rejects page detail source without selectors', () => {
+    expect(() =>
+      htmlAdapter.validateConfig({
+        discovery: { type: 'sitemap' },
+        detail: { source: 'page' },
+      }),
+    ).toThrow(/selectors/);
+  });
+});
+
+describe('HTML adapter nextData discovery and nextDataItem detail', () => {
+  const jobItem = (slug: string, title: string) => ({
+    id: `encrypted-blob-${slug}`,
+    slug,
+    title,
+    date_published: '2026-10-20T08:00:00.000000Z',
+    date_expiry: '2026-11-05T23:59:59.000000Z',
+    state: 'Addis Ababa',
+    description: `<p>${title} role description.</p>`,
+    company: { id: 'encrypted-company', name: 'Acme Ethiopia' },
+    career_page_link: '',
+  });
+
+  function nextPageHtml(items: unknown[]): string {
+    return `<!doctype html><html><head><title>Jobs</title></head><body><script id="__NEXT_DATA__" type="application/json">${JSON.stringify(
+      { props: { pageProps: { jobs: { data: items } } } },
+    )}</script></body></html>`;
+  }
+
+  const config = {
+    discovery: {
+      type: 'nextData' as const,
+      url: 'https://board.test/jobs',
+      itemPath: 'props.pageProps.jobs.data',
+      urlTemplate: 'https://board.test/job/{slug}',
+      urlPattern: '/job/',
+    },
+    detail: {
+      source: 'nextDataItem' as const,
+      fields: {
+        externalId: { path: 'slug' },
+        title: { path: 'title' },
+        employer: { path: 'company.name' },
+        descriptionHtml: { path: 'description' },
+        region: { path: 'state' },
+        postedAt: { path: 'date_published' },
+        deadlineAt: { path: 'date_expiry' },
+        applyUrl: { path: 'career_page_link' },
+      },
+    },
+  };
+
+  const page1 = nextPageHtml([jobItem('123-senior-nodejs-engineer', 'Senior NodeJS Engineer'), jobItem('456-frontend-developer', 'Frontend Developer')]);
+  const page2 = nextPageHtml([jobItem('789-devops-engineer', 'DevOps Engineer')]);
+  const emptyPage = nextPageHtml([]);
+
+  it('paginates, renders URLs from the template, and maps dot-path fields without detail fetches', async () => {
+    const client = stubClient({
+      'https://board.test/jobs?page=1': { statusCode: 200, body: page1 },
+      'https://board.test/jobs?page=2': { statusCode: 200, body: page2 },
+      'https://board.test/jobs?page=3': { statusCode: 200, body: emptyPage },
+    });
+    const listings = await htmlAdapter.fetchListings('https://board.test/jobs', config, client);
+    expect(listings.map((l) => l.url)).toEqual([
+      'https://board.test/job/123-senior-nodejs-engineer',
+      'https://board.test/job/456-frontend-developer',
+      'https://board.test/job/789-devops-engineer',
+    ]);
+    expect(at(listings, 0).externalId).toBe('123-senior-nodejs-engineer');
+    expect(at(listings, 0).title).toBe('Senior NodeJS Engineer');
+    expect(at(listings, 0).employer).toBe('Acme Ethiopia');
+    expect(at(listings, 0).descriptionHtml).toBe('<p>Senior NodeJS Engineer role description.</p>');
+    expect(at(listings, 0).region).toBe('Addis Ababa');
+    expect(at(listings, 0).postedAt).toBe('2026-10-20T08:00:00.000000Z');
+    expect(at(listings, 0).deadlineAt).toBe('2026-11-05T23:59:59.000000Z');
+    expect(at(listings, 0).applyUrl).toBeNull(); // empty string → null
+    expect(at(listings, 2).title).toBe('DevOps Engineer');
+    // Only listing pages were fetched — any detail fetch would throw Unexpected URL.
+  });
+
+  it('stops when a page yields no new URLs', async () => {
+    const client = stubClient({
+      'https://board.test/jobs?page=1': { statusCode: 200, body: page1 },
+      'https://board.test/jobs?page=2': { statusCode: 200, body: page1 }, // all duplicates
+    });
+    const listings = await htmlAdapter.fetchListings('https://board.test/jobs', config, client);
+    expect(listings).toHaveLength(2);
+  });
+
+  it('honours maxPages and maxUrls caps', async () => {
+    const client = stubClient({
+      'https://board.test/jobs?page=1': { statusCode: 200, body: page1 },
+      'https://board.test/jobs?page=2': { statusCode: 200, body: page2 },
+    });
+    const byPages = await htmlAdapter.fetchListings(
+      'https://board.test/jobs',
+      { ...config, discovery: { ...config.discovery, maxPages: 1 } },
+      client,
+    );
+    expect(byPages).toHaveLength(2);
+    const byUrls = await htmlAdapter.fetchListings(
+      'https://board.test/jobs',
+      { ...config, discovery: { ...config.discovery, maxUrls: 1 } },
+      client,
+    );
+    expect(byUrls).toHaveLength(1);
+  });
+
+  it('skips items whose rendered URL does not match urlPattern', async () => {
+    const client = stubClient({
+      'https://board.test/jobs?page=1': {
+        statusCode: 200,
+        body: nextPageHtml([
+          jobItem('123-senior-nodejs-engineer', 'Senior NodeJS Engineer'),
+          jobItem('999-company-profile', 'Not A Job'),
+        ]),
+      },
+      'https://board.test/jobs?page=2': { statusCode: 200, body: emptyPage },
+    });
+    const listings = await htmlAdapter.fetchListings(
+      'https://board.test/jobs',
+      {
+        ...config,
+        // Both slugs render under /job-or-page/; only /page/ matches the pattern.
+        discovery: {
+          ...config.discovery,
+          urlTemplate: 'https://board.test/job-or-page/{slug}',
+          urlPattern: '/page/',
+        },
+      },
+      client,
+    );
+    expect(listings.map((l) => l.url)).toEqual([]);
+  });
+
+  it('URL-encodes placeholder values into the rendered URL', async () => {
+    const client = stubClient({
+      'https://board.test/jobs?page=1': {
+        statusCode: 200,
+        body: nextPageHtml([jobItem('a b/c&d', 'Odd Slug Job')]),
+      },
+      'https://board.test/jobs?page=2': { statusCode: 200, body: emptyPage },
+    });
+    const listings = await htmlAdapter.fetchListings(
+      'https://board.test/jobs',
+      { ...config, discovery: { ...config.discovery, urlPattern: '/job/' } },
+      client,
+    );
+    expect(at(listings, 0).url).toBe('https://board.test/job/a%20b%2Fc%26d');
+    expect(at(listings, 0).title).toBe('Odd Slug Job');
+  });
+
+  it('applies regex/prefix/suffix and numeric coercion to data fields', async () => {
+    const client = stubClient({
+      'https://board.test/jobs?page=1': {
+        statusCode: 200,
+        body: nextPageHtml([
+          {
+            slug: '123-numeric-id',
+            jobId: 133836,
+            title: 'Field Officer',
+            deadline_raw: '2026-10-26 T21:00 ',
+            company: { name: '  Acme  P.L.C  ' },
+          },
+        ]),
+      },
+      'https://board.test/jobs?page=2': { statusCode: 200, body: emptyPage },
+    });
+    const listings = await htmlAdapter.fetchListings(
+      'https://board.test/jobs',
+      {
+        discovery: config.discovery,
+        detail: {
+          source: 'nextDataItem' as const,
+          fields: {
+            title: { path: 'title' },
+            externalId: { path: 'jobId' }, // numeric → string
+            deadlineAt: { path: 'deadline_raw', regex: '([0-9]{4}-[0-9]{2}-[0-9]{2})' },
+            employer: { path: 'company.name', prefix: 'Company: ' },
+          },
+        },
+      },
+      client,
+    );
+    expect(at(listings, 0).externalId).toBe('133836');
+    expect(at(listings, 0).deadlineAt).toBe('2026-10-26');
+    expect(at(listings, 0).employer).toBe('Company: Acme P.L.C');
+  });
+
+  it('returns null for data fields whose regex does not match', async () => {
+    const client = stubClient({
+      'https://board.test/jobs?page=1': {
+        statusCode: 200,
+        body: nextPageHtml([{ slug: 'x-1', title: 'T', deadline_raw: 'no date here' }]),
+      },
+      'https://board.test/jobs?page=2': { statusCode: 200, body: emptyPage },
+    });
+    const listings = await htmlAdapter.fetchListings(
+      'https://board.test/jobs',
+      {
+        discovery: config.discovery,
+        detail: {
+          source: 'nextDataItem' as const,
+          fields: {
+            title: { path: 'title' },
+            deadlineAt: { path: 'deadline_raw', regex: '([0-9]{4}-[0-9]{2}-[0-9]{2})' },
+          },
+        },
+      },
+      client,
+    );
+    expect(at(listings, 0).deadlineAt).toBeNull();
+  });
+
+  it('throws when the first page returns non-2xx', async () => {
+    const client = stubClient({
+      'https://board.test/jobs?page=1': { statusCode: 503, body: '' },
+    });
+    await expect(htmlAdapter.fetchListings('https://board.test/jobs', config, client)).rejects.toThrow(
+      /HTTP 503/,
+    );
+  });
+
+  it('stops gracefully when a later page returns non-2xx', async () => {
+    const client = stubClient({
+      'https://board.test/jobs?page=1': { statusCode: 200, body: page1 },
+      'https://board.test/jobs?page=2': { statusCode: 404, body: '' },
+    });
+    const listings = await htmlAdapter.fetchListings('https://board.test/jobs', config, client);
+    expect(listings).toHaveLength(2);
+  });
+
+  it('throws when the first page has no __NEXT_DATA__ script', async () => {
+    const client = stubClient({
+      'https://board.test/jobs?page=1': { statusCode: 200, body: '<html><body>shell</body></html>' },
+    });
+    await expect(htmlAdapter.fetchListings('https://board.test/jobs', config, client)).rejects.toThrow(
+      /__NEXT_DATA__/,
+    );
+  });
+
+  it('stops when the itemPath is missing or empty', async () => {
+    const wrongPath = stubClient({
+      'https://board.test/jobs?page=1': {
+        statusCode: 200,
+        body: '<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{}}}</script>',
+      },
+    });
+    expect(await htmlAdapter.fetchListings('https://board.test/jobs', config, wrongPath)).toHaveLength(0);
+    const emptyItems = stubClient({
+      'https://board.test/jobs?page=1': { statusCode: 200, body: emptyPage },
+    });
+    expect(await htmlAdapter.fetchListings('https://board.test/jobs', config, emptyItems)).toHaveLength(0);
+  });
+
+  it('respects a custom pageParam and startPage', async () => {
+    const client = stubClient({
+      'https://board.test/jobs?pnum=0': { statusCode: 200, body: page1 },
+      'https://board.test/jobs?pnum=1': { statusCode: 200, body: emptyPage },
+    });
+    const listings = await htmlAdapter.fetchListings(
+      'https://board.test/jobs',
+      {
+        ...config,
+        discovery: { ...config.discovery, pageParam: 'pnum', startPage: 0 },
+      },
+      client,
+    );
+    expect(listings).toHaveLength(2);
+  });
+
+  it('reports discovered URLs via testConnection (single page)', async () => {
+    const client = stubClient({
+      'https://board.test/jobs?page=1': { statusCode: 200, body: page1 },
+    });
+    const result = await htmlAdapter.testConnection('https://board.test/jobs', config, client);
+    expect(result.ok).toBe(true);
+    expect(result.message).toContain('2 job URL(s)');
+    expect(result.details?.sample).toEqual([
+      'https://board.test/job/123-senior-nodejs-engineer',
+      'https://board.test/job/456-frontend-developer',
+    ]);
+  });
+
+  it('normalizes nextDataItem listings end-to-end', async () => {
+    const client = stubClient({
+      'https://board.test/jobs?page=1': { statusCode: 200, body: page1 },
+      'https://board.test/jobs?page=2': { statusCode: 200, body: emptyPage },
+    });
+    const listings = await htmlAdapter.fetchListings('https://board.test/jobs', config, client);
+    const normalized = htmlAdapter.normalize(at(listings, 0), { sourceId: 'test-source' });
+    expect(normalized).not.toBeNull();
+    expect(normalized?.sourceExternalId).toBe('123-senior-nodejs-engineer');
+    expect(normalized?.canonicalUrl).toBe('https://board.test/job/123-senior-nodejs-engineer');
+    expect(normalized?.employerName).toBe('Acme Ethiopia');
+    expect(normalized?.region).toBe('Addis Ababa');
+    expect(normalized?.postedAt).toBeInstanceOf(Date);
+    expect(normalized?.deadlineAt).toBeInstanceOf(Date);
+  });
+});
+
 describe('HTML adapter normalization and errors', () => {
   it('normalizes extracted fields into a NormalizedListing', async () => {
     const client = stubClient({

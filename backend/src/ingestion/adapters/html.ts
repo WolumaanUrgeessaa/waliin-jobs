@@ -42,28 +42,74 @@ const discoverySchema = z.discriminatedUnion('type', [
     urlPattern: urlPatternSchema,
     maxUrls: z.number().int().min(1).max(500).default(200),
   }),
+  z.object({
+    // Next.js pagination: fetch `<url>?<pageParam>=<N>` pages, read the
+    // `#__NEXT_DATA__` JSON blob, walk items at `itemPath` (dot path to an array),
+    // and render one job URL per item from `urlTemplate` (e.g. "/job/{slug}").
+    type: z.literal('nextData'),
+    url: z.string().url().optional(),
+    pageParam: z.string().max(100).default('page'),
+    startPage: z.number().int().min(0).max(10_000).default(1),
+    maxPages: z.number().int().min(1).max(50).default(10),
+    itemPath: z.string().min(1).max(500),
+    urlTemplate: z.string().min(1).max(500),
+    urlPattern: urlPatternSchema,
+    maxUrls: z.number().int().min(1).max(500).default(200),
+  }),
 ]);
 
+// Dot-path field extraction for `nextDataItem` detail mode (mirrors the API
+// adapter's `pick`): "company.name" style paths into each __NEXT_DATA__ item.
+const dataFieldSchema = z.object({
+  path: z.string().min(1).max(500),
+  regex: z.string().max(500).optional(),
+  prefix: z.string().max(200).optional(),
+  suffix: z.string().max(200).optional(),
+});
+
+const dataFieldsSchema = z.object({
+  externalId: dataFieldSchema.optional(),
+  title: dataFieldSchema.optional(),
+  employer: dataFieldSchema.optional(),
+  descriptionHtml: dataFieldSchema.optional(),
+  descriptionText: dataFieldSchema.optional(),
+  location: dataFieldSchema.optional(),
+  region: dataFieldSchema.optional(),
+  city: dataFieldSchema.optional(),
+  employmentType: dataFieldSchema.optional(),
+  experienceLevel: dataFieldSchema.optional(),
+  salaryMin: dataFieldSchema.optional(),
+  salaryMax: dataFieldSchema.optional(),
+  salaryCurrency: dataFieldSchema.optional(),
+  postedAt: dataFieldSchema.optional(),
+  deadlineAt: dataFieldSchema.optional(),
+  applyUrl: dataFieldSchema.optional(),
+  language: dataFieldSchema.optional(),
+});
+
 const detailSchema = z.object({
-  source: z.enum(['page', 'listingItem']).default('page'),
-  selectors: z.object({
-    title: selectorSpecSchema,
-    employer: selectorSpecSchema.optional(),
-    description: selectorSpecSchema.optional(),
-    location: selectorSpecSchema.optional(),
-    region: selectorSpecSchema.optional(),
-    city: selectorSpecSchema.optional(),
-    employmentType: selectorSpecSchema.optional(),
-    experienceLevel: selectorSpecSchema.optional(),
-    salaryMin: selectorSpecSchema.optional(),
-    salaryMax: selectorSpecSchema.optional(),
-    salaryCurrency: selectorSpecSchema.optional(),
-    postedAt: selectorSpecSchema.optional(),
-    deadlineAt: selectorSpecSchema.optional(),
-    applyUrl: selectorSpecSchema.optional(),
-    externalId: selectorSpecSchema.optional(),
-    language: selectorSpecSchema.optional(),
-  }),
+  source: z.enum(['page', 'listingItem', 'nextDataItem']).default('page'),
+  selectors: z
+    .object({
+      title: selectorSpecSchema,
+      employer: selectorSpecSchema.optional(),
+      description: selectorSpecSchema.optional(),
+      location: selectorSpecSchema.optional(),
+      region: selectorSpecSchema.optional(),
+      city: selectorSpecSchema.optional(),
+      employmentType: selectorSpecSchema.optional(),
+      experienceLevel: selectorSpecSchema.optional(),
+      salaryMin: selectorSpecSchema.optional(),
+      salaryMax: selectorSpecSchema.optional(),
+      salaryCurrency: selectorSpecSchema.optional(),
+      postedAt: selectorSpecSchema.optional(),
+      deadlineAt: selectorSpecSchema.optional(),
+      applyUrl: selectorSpecSchema.optional(),
+      externalId: selectorSpecSchema.optional(),
+      language: selectorSpecSchema.optional(),
+    })
+    .optional(),
+  fields: dataFieldsSchema.optional(),
 });
 
 export const htmlConfigSchema = z.object({
@@ -73,7 +119,10 @@ export const htmlConfigSchema = z.object({
 
 export type HtmlConfig = z.infer<typeof htmlConfigSchema>;
 type Discovery = z.infer<typeof discoverySchema>;
-type DetailSelectors = z.infer<typeof detailSchema>['selectors'];
+type Detail = z.infer<typeof detailSchema>;
+type DetailSelectors = NonNullable<Detail['selectors']>;
+type DataFieldSpec = z.infer<typeof dataFieldSchema>;
+type DataFields = NonNullable<Detail['fields']>;
 type SelectorSpec = z.infer<typeof selectorSpecSchema>;
 
 const MAX_INDEX_CHILDREN = 20;
@@ -283,6 +332,140 @@ async function discoverFromListing(
   return collected;
 }
 
+function pickPath(record: unknown, path: string): unknown {
+  return path.split('.').reduce<unknown>((acc, key) => {
+    if (acc && typeof acc === 'object') return (acc as Record<string, unknown>)[key];
+    return undefined;
+  }, record);
+}
+
+function parseNextDataScript(body: string): unknown {
+  const $ = load(body);
+  const raw = $('#__NEXT_DATA__').first().text();
+  if (!raw.trim()) {
+    throw new Error('Page has no #__NEXT_DATA__ script tag');
+  }
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new Error('#__NEXT_DATA__ content is not valid JSON');
+  }
+}
+
+function renderUrlTemplate(
+  template: string,
+  item: Record<string, unknown>,
+  base: string,
+): string | null {
+  let ok = true;
+  const rendered = template.replace(/\{([a-zA-Z0-9_.-]+)\}/g, (_match, key: string) => {
+    const value = pickPath(item, key);
+    if (typeof value === 'string' && value.trim()) return encodeURIComponent(value.trim());
+    if (typeof value === 'number') return String(value);
+    ok = false;
+    return '';
+  });
+  if (!ok) return null;
+  return absolutize(rendered, base);
+}
+
+interface NextDataEntry {
+  item: Record<string, unknown>;
+  url: string;
+}
+
+async function walkNextData(
+  discovery: Extract<Discovery, { type: 'nextData' }>,
+  baseUrl: string,
+  client: SafeHttpClient,
+  stopWhenFound = false,
+): Promise<NextDataEntry[]> {
+  const base = discovery.url ?? baseUrl;
+  const matches = makeUrlFilter(discovery.urlPattern);
+  const collected: NextDataEntry[] = [];
+  const seen = new Set<string>();
+  const firstPage = discovery.startPage;
+
+  for (let page = firstPage; page < firstPage + discovery.maxPages; page += 1) {
+    if (collected.length >= discovery.maxUrls) break;
+    if (stopWhenFound && collected.length > 0) break;
+    const sep = base.includes('?') ? '&' : '?';
+    const pageUrl = `${base}${sep}${encodeURIComponent(discovery.pageParam)}=${page}`;
+    const res = await client.get(pageUrl);
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      // A failed first page means the config (or the site) is broken; later pages
+      // simply end pagination (many sites 404 past the last page).
+      if (page === firstPage) throw new Error(`Listing page returned HTTP ${res.statusCode}`);
+      break;
+    }
+    let doc: unknown;
+    try {
+      doc = parseNextDataScript(res.body);
+    } catch (err) {
+      if (page === firstPage) throw err;
+      break;
+    }
+    const raw = pickPath(doc, discovery.itemPath);
+    if (!Array.isArray(raw) || raw.length === 0) break; // empty page → done
+    let added = 0;
+    for (const entry of raw) {
+      if (collected.length >= discovery.maxUrls) break;
+      if (!entry || typeof entry !== 'object') continue;
+      const item = entry as Record<string, unknown>;
+      const url = renderUrlTemplate(discovery.urlTemplate, item, res.finalUrl);
+      if (!url || !matches(url) || seen.has(url)) continue;
+      seen.add(url);
+      collected.push({ item, url });
+      added += 1;
+    }
+    if (added === 0) break; // no new URLs on this page → done
+  }
+  return collected;
+}
+
+function pickDataField(item: Record<string, unknown>, spec: DataFieldSpec | undefined): string | null {
+  if (!spec) return null;
+  const raw = pickPath(item, spec.path);
+  let value: string | null;
+  if (typeof raw === 'string') value = raw;
+  else if (typeof raw === 'number' || typeof raw === 'boolean') value = String(raw);
+  else value = null;
+  if (value === null) return null;
+  value = collapseWhitespace(value);
+  if (spec.regex) {
+    const match = compileRegex(spec.regex).exec(value);
+    value = match ? (match[1] ?? match[0]).trim() : null;
+    if (value === null) return null;
+  }
+  if (spec.prefix) value = `${spec.prefix}${value}`;
+  if (spec.suffix) value = `${value}${spec.suffix}`;
+  value = value.trim();
+  return value.length > 0 ? value : null;
+}
+
+function mapNextDataItem(item: Record<string, unknown>, fields: DataFields): Omit<RawListing, 'url'> {
+  const pick = (spec: DataFieldSpec | undefined) => pickDataField(item, spec);
+  return {
+    externalId: pick(fields.externalId),
+    title: pick(fields.title),
+    employer: pick(fields.employer),
+    descriptionHtml: pick(fields.descriptionHtml),
+    descriptionText: pick(fields.descriptionText),
+    location: pick(fields.location),
+    region: pick(fields.region),
+    city: pick(fields.city),
+    employmentType: pick(fields.employmentType),
+    experienceLevel: pick(fields.experienceLevel),
+    salaryMin: pick(fields.salaryMin),
+    salaryMax: pick(fields.salaryMax),
+    salaryCurrency: pick(fields.salaryCurrency),
+    postedAt: pick(fields.postedAt),
+    deadlineAt: pick(fields.deadlineAt),
+    applyUrl: pick(fields.applyUrl),
+    language: pick(fields.language),
+  };
+}
+
 function discoverUrls(
   discovery: Discovery,
   baseUrl: string,
@@ -290,6 +473,11 @@ function discoverUrls(
   stopWhenFound = false,
 ): Promise<string[]> {
   if (discovery.type === 'listing') return discoverFromListing(discovery, baseUrl, client, stopWhenFound);
+  if (discovery.type === 'nextData') {
+    return walkNextData(discovery, baseUrl, client, stopWhenFound).then((entries) =>
+      entries.map((entry) => entry.url),
+    );
+  }
   return discoverFromSitemaps(discovery, baseUrl, client, stopWhenFound);
 }
 
@@ -315,10 +503,34 @@ function pickFields(scope: Scope, selectors: DetailSelectors): Omit<RawListing, 
   };
 }
 
+function requireSelectors(detail: Detail): DetailSelectors {
+  if (!detail.selectors) {
+    throw new Error(`detail.selectors is required for detail.source "${detail.source}"`);
+  }
+  return detail.selectors;
+}
+
 function validateHtmlConfig(config: unknown): HtmlConfig {
   const parsed = htmlConfigSchema.parse(config ?? {});
   if (parsed.detail.source === 'listingItem' && parsed.discovery.type !== 'listing') {
     throw new Error('detail.source "listingItem" requires discovery.type "listing"');
+  }
+  if (parsed.detail.source === 'nextDataItem' && parsed.discovery.type !== 'nextData') {
+    throw new Error('detail.source "nextDataItem" requires discovery.type "nextData"');
+  }
+  if (parsed.discovery.type === 'nextData') {
+    if (parsed.detail.source !== 'nextDataItem') {
+      throw new Error('discovery.type "nextData" requires detail.source "nextDataItem"');
+    }
+    if (!/\{[^{}]+\}/.test(parsed.discovery.urlTemplate)) {
+      throw new Error('discovery.urlTemplate for "nextData" must contain at least one {placeholder}');
+    }
+    if (!parsed.detail.fields?.title) {
+      throw new Error('detail.fields.title is required for detail.source "nextDataItem"');
+    }
+  }
+  if ((parsed.detail.source === 'page' || parsed.detail.source === 'listingItem') && !parsed.detail.selectors) {
+    throw new Error(`detail.selectors is required for detail.source "${parsed.detail.source}"`);
   }
   return parsed;
 }
@@ -352,7 +564,7 @@ async function collectFromListingItems(
       if (!abs || !matches(abs)) return;
       const fields = pickFields(
         { find: (selector) => item.find(selector), self: item },
-        config.detail.selectors,
+        requireSelectors(config.detail),
       );
       listings.push({ ...fields, url: abs });
     });
@@ -398,13 +610,28 @@ export const htmlAdapter: SourceAdapter = {
       return collectFromListingItems(parsed, baseUrl, client);
     }
 
+    if (parsed.detail.source === 'nextDataItem') {
+      const discovery = parsed.discovery;
+      if (discovery.type !== 'nextData') {
+        throw new Error('detail.source "nextDataItem" requires discovery.type "nextData"');
+      }
+      const fields = parsed.detail.fields;
+      if (!fields?.title) {
+        throw new Error('detail.fields.title is required for detail.source "nextDataItem"');
+      }
+      // Items come straight from the listing page payloads — no detail fetches.
+      const entries = await walkNextData(discovery, baseUrl, client);
+      return entries.map(({ item, url }) => ({ ...mapNextDataItem(item, fields), url }));
+    }
+
+    const selectors = requireSelectors(parsed.detail);
     const urls = await discoverUrls(parsed.discovery, baseUrl, client);
     const listings: RawListing[] = [];
     for (const url of urls) {
       const res = await client.get(url);
       if (res.statusCode < 200 || res.statusCode >= 300) continue;
       const $ = load(res.body);
-      const fields = pickFields(docScope($), parsed.detail.selectors);
+      const fields = pickFields(docScope($), selectors);
       listings.push({ ...fields, url });
     }
     return listings;

@@ -24,19 +24,21 @@ describe('seed / bootstrap', () => {
       expect(job.slug).toBeTruthy();
       expect(job.contentHash).toMatch(/^[a-f0-9]{64}$/);
     }
-
-    const source = await prisma.jobSource.findFirst({ where: { name: 'Demo Source (Local Seed)' } });
-    expect(source?.enabled).toBe(false);
-    expect(source?.permissionStatus).toBe('PENDING_REVIEW');
   });
 
-  it('ships candidate sources disabled, pending review, with no active unreviewed source (phase 5 gate)', async () => {
-    await runSeed();
+  it('ships the demo source disabled and PENDING_REVIEW', async () => {
+    const source = await prisma.jobSource.findFirst({ where: { name: 'Demo Source (Local Seed)' } });
+    expect(source).not.toBeNull();
+    expect(source?.enabled).toBe(false);
+    expect(source?.permissionStatus).toBe('PENDING_REVIEW');
+    expect(source?.notes).toContain('must never be enabled');
+  });
 
+  it('ships every candidate source disabled — no source may run without an explicit enable (phase 5 gate)', async () => {
     const candidates = await prisma.jobSource.findMany({
       where: { name: { contains: 'candidate — pending review' } },
     });
-    expect(candidates.length).toBeGreaterThanOrEqual(7);
+    expect(candidates.length).toBeGreaterThanOrEqual(4);
     for (const candidate of candidates) {
       expect(candidate.enabled).toBe(false);
       expect(candidate.permissionStatus).toBe('PENDING_REVIEW');
@@ -46,19 +48,60 @@ describe('seed / bootstrap', () => {
       expect(candidate.integrationConfig).toBeNull();
     }
 
-    const names = candidates.map((c) => c.name).join('|');
-    expect(names).toContain('Ethiojobs');
-    expect(names).toContain('HaHuJobs');
-    expect(names).toContain('Ethiopian Reporter Jobs');
-    expect(names).toContain('Josad');
-    expect(names).toContain('Employer career pages');
-    expect(names).toContain('NGO recruitment pages');
-    expect(names).toContain('Public-sector vacancy pages');
+    // Gate: no enabled source anywhere after a fresh seed.
+    const enabled = await prisma.jobSource.count({ where: { enabled: true } });
+    expect(enabled).toBe(0);
+  });
 
-    // Seeded sources (demo + candidates) must never be active without review.
-    const seeded = await prisma.jobSource.findMany({
-      where: { name: { in: ['Demo Source (Local Seed)', ...candidates.map((c) => c.name)] } },
+  it('seeds the real onboarding sources PERMITTED-but-disabled with permission evidence recorded', async () => {
+    const realSources = await prisma.jobSource.findMany({
+      where: { name: { in: ['Ethiojobs', 'Ethiopian Reporter Jobs'] } },
     });
-    expect(seeded.every((s) => !s.enabled && s.permissionStatus !== 'PERMITTED')).toBe(true);
+    expect(realSources.length).toBe(2);
+    for (const source of realSources) {
+      // PERMITTED per the owner directive + robots.txt allow, yet never enabled
+      // by seed: collection requires an explicit admin action.
+      expect(source.permissionStatus).toBe('PERMITTED');
+      expect(source.enabled).toBe(false);
+      expect(source.termsUrl).toBeTruthy();
+      expect(source.robotsTxtUrl).toBeTruthy();
+      expect(source.attributionText).toBeTruthy();
+      expect(source.rateLimit).toBe(10);
+      expect(source.scheduleMinutes).toBe(360);
+      expect(source.integrationConfig).not.toBeNull();
+      expect(source.notes).toContain('Owner directive 2026-10-22');
+      expect(source.notes).toContain('robots.txt');
+      expect(source.notes).toContain('Docs/Collection-Sources.md');
+    }
+  });
+
+  it('seeds the deferred sources as PENDING_REVIEW with audit reasons and no collection config', async () => {
+    const deferred = await prisma.jobSource.findMany({
+      where: { name: { in: ['Ezega (deferred)', 'HaHuJobs (deferred)'] } },
+    });
+    expect(deferred.length).toBe(2);
+    for (const source of deferred) {
+      expect(source.permissionStatus).toBe('PENDING_REVIEW');
+      expect(source.enabled).toBe(false);
+      expect(source.integrationConfig).toBeNull();
+      expect(source.notes).toContain('DEFERRED');
+      expect(source.notes).toContain('2026-10-27');
+      expect(source.notes).toContain('Docs/Collection-Sources.md');
+    }
+  });
+
+  it('drops the superseded §18 placeholder rows for sources with real records', async () => {
+    const superseded = await prisma.jobSource.findMany({
+      where: {
+        name: {
+          in: [
+            'Ethiojobs (candidate — pending review)',
+            'HaHuJobs (candidate — pending review)',
+            'Ethiopian Reporter Jobs (candidate — pending review)',
+          ],
+        },
+      },
+    });
+    expect(superseded).toHaveLength(0);
   });
 });
