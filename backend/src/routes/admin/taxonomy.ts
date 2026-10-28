@@ -7,27 +7,45 @@ import { writeAuditLog } from '../../utils/audit.js';
 
 export const adminTaxonomyRouter = Router();
 
-const categoryCreateSchema = z.object({
+// Base field definitions WITHOUT defaults so the PATCH schemas (via
+// .partial()) never leak create-time defaults into partial updates — in
+// Zod 4, .partial() of a schema with .default() keeps the default, which
+// would e.g. re-activate a deactivated category on an unrelated PATCH.
+const categoryFieldsBase = {
   name: z.string().min(1).max(200),
-  slug: z.string().min(1).max(200).regex(/^[a-z0-9-]+$/, 'slug must be lowercase alphanumeric with dashes').optional(),
+  slug: z
+    .string()
+    .min(1)
+    .max(200)
+    .regex(/^[a-z0-9-]+$/, 'slug must be lowercase alphanumeric with dashes')
+    .optional(),
   parentId: z.uuid().nullish(),
+  isActive: z.boolean(),
+  sortOrder: z.number().int().min(0).max(10_000),
+} as const;
+
+const categoryCreateSchema = z.object({
+  ...categoryFieldsBase,
   isActive: z.boolean().default(true),
   sortOrder: z.number().int().min(0).max(10_000).default(0),
 });
 
-const categoryPatchSchema = categoryCreateSchema.omit({ slug: true }).partial().extend({
-  slug: z.string().min(1).max(200).regex(/^[a-z0-9-]+$/).optional(),
-});
+const categoryPatchSchema = z.object(categoryFieldsBase).partial();
 
-const locationCreateSchema = z.object({
+const locationFieldsBase = {
   name: z.string().min(1).max(200),
   slug: z.string().min(1).max(200).regex(/^[a-z0-9-]+$/).optional(),
   region: z.string().min(1).max(120),
   parentId: z.uuid().nullish(),
+  isActive: z.boolean(),
+} as const;
+
+const locationCreateSchema = z.object({
+  ...locationFieldsBase,
   isActive: z.boolean().default(true),
 });
 
-const locationPatchSchema = locationCreateSchema.partial();
+const locationPatchSchema = z.object(locationFieldsBase).partial();
 
 adminTaxonomyRouter.get('/categories', async (_req, res, next) => {
   try {

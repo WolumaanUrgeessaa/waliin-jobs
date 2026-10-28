@@ -193,6 +193,54 @@ describe('admin workflow', () => {
     await prisma.jobSource.delete({ where: { id } });
   });
 
+  it('partial source PATCH never resets unspecified fields (no create-default leak)', async () => {
+    const created = await editorAgent
+      .post('/api/v1/admin/sources')
+      .set('x-csrf-token', editorCsrf)
+      .send({
+        name: `patch-guard-${randomUUID()}`,
+        baseUrl: 'https://example.test/patch-guard',
+        sourceType: 'HTML',
+      });
+    expect(created.status).toBe(201);
+    const id = created.body.data.id;
+    // Establish a reviewed, enabled state first.
+    await editorAgent
+      .patch(`/api/v1/admin/sources/${id}`)
+      .set('x-csrf-token', editorCsrf)
+      .send({ permissionStatus: 'PERMITTED', enabled: true, scheduleMinutes: 60 });
+
+    // Enabling alone must not revert permissionStatus (regression: Zod 4
+    // .partial() kept create-schema defaults, resetting it to PENDING_REVIEW).
+    const enableOnly = await editorAgent
+      .patch(`/api/v1/admin/sources/${id}`)
+      .set('x-csrf-token', editorCsrf)
+      .send({ enabled: true });
+    expect(enableOnly.status).toBe(200);
+    expect(enableOnly.body.data.permissionStatus).toBe('PERMITTED');
+    expect(enableOnly.body.data.enabled).toBe(true);
+    expect(enableOnly.body.data.scheduleMinutes).toBe(60);
+
+    // A notes-only PATCH must not disable the source or reset its schedule.
+    const notesOnly = await editorAgent
+      .patch(`/api/v1/admin/sources/${id}`)
+      .set('x-csrf-token', editorCsrf)
+      .send({ notes: 'note-only patch' });
+    expect(notesOnly.status).toBe(200);
+    expect(notesOnly.body.data.enabled).toBe(true);
+    expect(notesOnly.body.data.permissionStatus).toBe('PERMITTED');
+    expect(notesOnly.body.data.scheduleMinutes).toBe(60);
+
+    // An empty PATCH is still rejected.
+    const empty = await editorAgent
+      .patch(`/api/v1/admin/sources/${id}`)
+      .set('x-csrf-token', editorCsrf)
+      .send({});
+    expect(empty.status).toBe(400);
+
+    await prisma.jobSource.delete({ where: { id } });
+  });
+
   it('rejects running a non-permitted source', async () => {
     const res = await editorAgent
       .post(`/api/v1/admin/sources/${sourceId}/run`)

@@ -44,22 +44,34 @@ const sourceSelect = {
   updatedAt: true,
 } as const;
 
-const createSourceSchema = z.object({
+// Base field definitions WITHOUT defaults. The PATCH schema is derived from
+// this via .partial(): deriving it from the create schema instead would leak
+// create-time .default() values into partial updates (Zod 4 .partial() keeps
+// inner defaults), silently resetting unspecified fields — e.g. PATCHing only
+// { enabled: true } would revert permissionStatus to PENDING_REVIEW.
+const sourceFieldsBase = {
   name: z.string().min(1).max(200),
   baseUrl: httpUrl(),
   sourceType: z.enum(sourceTypeValues),
-  permissionStatus: z.enum(permissionValues).default('PENDING_REVIEW'),
+  permissionStatus: z.enum(permissionValues),
   termsUrl: httpUrl().nullish(),
   robotsTxtUrl: httpUrl().nullish(),
   attributionText: z.string().max(500).nullish(),
   notes: z.string().max(4000).nullish(),
-  enabled: z.boolean().default(false),
-  scheduleMinutes: z.number().int().min(5).max(10080).default(360),
+  enabled: z.boolean(),
+  scheduleMinutes: z.number().int().min(5).max(10080),
   rateLimit: z.number().int().min(1).max(10_000).nullish(),
   integrationConfig: z.record(z.string(), z.unknown()).optional(),
+} as const;
+
+const createSourceSchema = z.object({
+  ...sourceFieldsBase,
+  permissionStatus: z.enum(permissionValues).default('PENDING_REVIEW'),
+  enabled: z.boolean().default(false),
+  scheduleMinutes: z.number().int().min(5).max(10080).default(360),
 });
 
-const patchSourceSchema = createSourceSchema.partial();
+const patchSourceSchema = z.object(sourceFieldsBase).partial();
 
 adminSourcesRouter.get('/', async (_req, res, next) => {
   try {

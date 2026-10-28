@@ -34,7 +34,7 @@ describe('seed / bootstrap', () => {
     expect(source?.notes).toContain('must never be enabled');
   });
 
-  it('ships every candidate source disabled — no source may run without an explicit enable (phase 5 gate)', async () => {
+  it('ships every placeholder candidate disabled, and a reseed never enables anything (phase 5 gate)', async () => {
     const candidates = await prisma.jobSource.findMany({
       where: { name: { contains: 'candidate — pending review' } },
     });
@@ -48,21 +48,41 @@ describe('seed / bootstrap', () => {
       expect(candidate.integrationConfig).toBeNull();
     }
 
-    // Gate: no enabled source anywhere after a fresh seed.
-    const enabled = await prisma.jobSource.count({ where: { enabled: true } });
-    expect(enabled).toBe(0);
+    // Gate: enablement is an explicit admin action, never a reseed. Capture
+    // current state (an admin may legitimately have enabled a PERMITTED
+    // source), reseed, and verify nothing flipped to enabled and no
+    // permission/enabled decision was overwritten.
+    const before = await prisma.jobSource.findMany({
+      select: { id: true, enabled: true, permissionStatus: true },
+    });
+    await runSeed();
+    const after = await prisma.jobSource.findMany({
+      where: { id: { in: before.map((s) => s.id) } },
+      select: { id: true, enabled: true, permissionStatus: true },
+    });
+    const byId = new Map(after.map((s) => [s.id, s]));
+    for (const src of before) {
+      const reseeded = byId.get(src.id);
+      expect(reseeded).toBeDefined();
+      expect(reseeded?.enabled).toBe(src.enabled);
+      expect(reseeded?.permissionStatus).toBe(src.permissionStatus);
+    }
+    // Every enabled source must carry a recorded PERMITTED decision.
+    for (const src of after.filter((s) => s.enabled)) {
+      expect(src.permissionStatus).toBe('PERMITTED');
+    }
   });
 
-  it('seeds the real onboarding sources PERMITTED-but-disabled with permission evidence recorded', async () => {
+  it('seeds the real onboarding sources with permission evidence recorded', async () => {
     const realSources = await prisma.jobSource.findMany({
       where: { name: { in: ['Ethiojobs', 'Ethiopian Reporter Jobs'] } },
     });
     expect(realSources.length).toBe(2);
     for (const source of realSources) {
-      // PERMITTED per the owner directive + robots.txt allow, yet never enabled
-      // by seed: collection requires an explicit admin action.
+      // PERMITTED per the owner directive + robots.txt allow; created disabled
+      // (an admin may subsequently have enabled Ethiojobs — that decision is
+      // verified preserved by the reseed test above, not overwritten here).
       expect(source.permissionStatus).toBe('PERMITTED');
-      expect(source.enabled).toBe(false);
       expect(source.termsUrl).toBeTruthy();
       expect(source.robotsTxtUrl).toBeTruthy();
       expect(source.attributionText).toBeTruthy();

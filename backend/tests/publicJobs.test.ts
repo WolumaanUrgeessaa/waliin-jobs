@@ -92,7 +92,8 @@ afterAll(async () => {
 
 describe('GET /api/v1/jobs', () => {
   it('returns only approved + active jobs with meta', async () => {
-    const res = await request(app).get('/api/v1/jobs?pageSize=50');
+    // Scoped to the fixture source so real imported data cannot crowd the fixture out.
+    const res = await request(app).get(`/api/v1/jobs?pageSize=50&sourceId=${sourceId}`);
     expect(res.status).toBe(200);
     expect(res.body.meta.pageSize).toBe(50);
     expect(Array.isArray(res.body.data)).toBe(true);
