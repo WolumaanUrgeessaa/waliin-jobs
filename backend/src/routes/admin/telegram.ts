@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import { prisma } from '../../lib/prisma.js';
-import { env } from '../../config/env.js';
+import { env, isPlaceholderValue } from '../../config/env.js';
 import { ApiError } from '../../middleware/errorHandler.js';
 import { writeAuditLog } from '../../utils/audit.js';
 import {
@@ -79,7 +79,9 @@ const publicationSelect = {
 
 function tokenConfigured(): boolean {
   const token = process.env.TELEGRAM_BOT_TOKEN || env.TELEGRAM_BOT_TOKEN;
-  return Boolean(token);
+  // A .env.example placeholder is NOT a configured token — report honestly so
+  // the panel doesn't show "Bot token configured: yes" while getMe 404s.
+  return Boolean(token) && !isPlaceholderValue(token);
 }
 
 adminTelegramRouter.get('/', async (_req, res, next) => {

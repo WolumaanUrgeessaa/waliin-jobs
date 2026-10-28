@@ -1,4 +1,4 @@
-import { env } from '../config/env.js';
+import { env, isPlaceholderValue } from '../config/env.js';
 
 export class TelegramApiError extends Error {
   constructor(
@@ -31,6 +31,14 @@ export function telegramConfig(): TelegramConfig {
   const baseUrl = process.env.TELEGRAM_API_BASE_URL || env.TELEGRAM_API_BASE_URL;
   if (!token) {
     throw new TelegramApiError('Telegram bot token is not configured', false);
+  }
+  if (isPlaceholderValue(token)) {
+    // Fail locally with an actionable message instead of letting Telegram
+    // answer the placeholder with a confusing 404 "getMe failed: Not Found".
+    throw new TelegramApiError(
+      'Telegram bot token is still the .env placeholder value — create a bot with @BotFather, set TELEGRAM_BOT_TOKEN in backend/.env, and restart the server',
+      false,
+    );
   }
   return { token, baseUrl: baseUrl.replace(/\/+$/, '') };
 }

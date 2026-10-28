@@ -18,5 +18,13 @@ export default tseslint.config(
       'no-console': ['error', { allow: ['warn', 'error'] }],
     },
   },
+  {
+    // One-off CLI/inspection scripts print to stdout on purpose; server code
+    // must use the pino logger instead.
+    files: ['scripts/**/*.ts'],
+    rules: {
+      'no-console': 'off',
+    },
+  },
   prettier,
 );

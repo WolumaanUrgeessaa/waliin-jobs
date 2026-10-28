@@ -13,7 +13,7 @@ vi.hoisted(() => {
 const { prisma } = await import('../src/lib/prisma.js');
 const { app } = await import('../src/app.js');
 const { formatJobMessage } = await import('../src/telegram/format.js');
-const { redactTelegramText } = await import('../src/telegram/client.js');
+const { redactTelegramText, telegramConfig } = await import('../src/telegram/client.js');
 const {
   approvePublication,
   cancelPublication,
@@ -168,6 +168,20 @@ function requireId(value: string | undefined): string {
 async function disableAllChannels(): Promise<void> {
   await prisma.telegramChannel.updateMany({ data: { enabled: false } });
 }
+
+describe('telegramConfig placeholder guard', () => {
+  it('rejects a .env placeholder token locally with an actionable message (no Telegram call)', () => {
+    const original = process.env.TELEGRAM_BOT_TOKEN;
+    process.env.TELEGRAM_BOT_TOKEN = 'replace_with_bot_token';
+    try {
+      expect(() => telegramConfig()).toThrow(/placeholder value.*@BotFather/);
+    } finally {
+      process.env.TELEGRAM_BOT_TOKEN = original;
+    }
+    // Real-looking token still accepted after restore.
+    expect(() => telegramConfig()).not.toThrow();
+  });
+});
 
 describe('telegram message formatting', () => {
   it('escapes HTML, includes key fields, and respects the length limit', () => {

@@ -47,6 +47,28 @@ describe('env validation', () => {
     );
   });
 
+  it('rejects a placeholder bot token when Telegram publishing is enabled', () => {
+    expect(() =>
+      loadEnv({
+        ...baseEnv,
+        TELEGRAM_PUBLISHING_ENABLED: 'true',
+        TELEGRAM_BOT_TOKEN: 'replace_with_bot_token',
+        TELEGRAM_CHANNEL_ID: '@walin_jobs',
+      }),
+    ).toThrow(/placeholder/);
+  });
+
+  it('isPlaceholderValue flags shipped tutorial values only', async () => {
+    const { isPlaceholderValue } = await import('../src/config/env.js');
+    expect(isPlaceholderValue('replace_with_bot_token')).toBe(true);
+    expect(isPlaceholderValue('replace_me_before_setup')).toBe(true);
+    expect(isPlaceholderValue('ChangemeNow')).toBe(true);
+    expect(isPlaceholderValue('replace_with_long_random_secret')).toBe(true);
+    expect(isPlaceholderValue('123456789:AAF-RealToken')).toBe(false);
+    expect(isPlaceholderValue(undefined)).toBe(false);
+    expect(isPlaceholderValue('')).toBe(false);
+  });
+
   it('parses boolean-ish flags', () => {
     const env = loadEnv({ ...baseEnv, JOB_COLLECTION_ENABLED: 'yes' });
     expect(env.JOB_COLLECTION_ENABLED).toBe(true);

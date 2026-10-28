@@ -31,7 +31,7 @@ Admin → **Telegram** → **Channels** → Add channel:
 | `label` | Display name |
 | `publishMode` | `MANUAL_APPROVAL` (default) or `AUTO` |
 
-The channel is created **disabled**. Use **Test** (sends a ping message to the channel) then enable it.
+The channel row is created **enabled**, but nothing can be sent until `TELEGRAM_PUBLISHING_ENABLED=true` — use **Test** first (calls `getMe` + `getChat`) before relying on it.
 
 `TELEGRAM_PUBLISHING_ENABLED=true` **and** channel `enabled=true` are both required before anything is sent.
 
@@ -78,3 +78,14 @@ Each publication gets `idempotencyKey = channelKey:jobId:contentHash[0..16]`. Re
 1. BotFather → `/revoke` → new token.
 2. Update `.env`, restart, **Test** channels.
 3. Old token is invalid immediately; no API state stores the raw token (only a masked suffix for display).
+
+## 9. Troubleshooting
+
+| Symptom (Test button) | Cause | Fix |
+|---|---|---|
+| `getMe failed: Not Found` (HTTP 502) | `TELEGRAM_BOT_TOKEN` in `backend/.env` is still the shipped placeholder `replace_with_bot_token` — Telegram returns 404 for unknown tokens. The panel's "Bot token configured" also reports **no** for placeholders. | Create a real bot with @BotFather (§1), set `TELEGRAM_BOT_TOKEN`, restart API + worker (§1.4), re-run **Test**. The API now fails fast with an actionable placeholder message instead of Telegram's 404. |
+| `Telegram bot token is not configured` | `TELEGRAM_BOT_TOKEN` empty/unset | Set it in `backend/.env` (§1) and restart. |
+| `getMe failed: Unauthorized` | Token revoked or mistyped | Re-issue via BotFather `/revoke` (§8), update env, restart. |
+| `getChat failed: Not Found` | Wrong `@username`/chat id, or bot was never added to the channel | Verify the channel field (e.g. `@walin_jobs`), add the bot as administrator (§2). |
+| `getChat failed: Forbidden ... bot is not a member` | Bot removed from the channel | Re-add the bot as admin (§2). |
+| Test passes but nothing posts | `TELEGRAM_PUBLISHING_ENABLED=false`, channel `publishMode` still `MANUAL_APPROVAL`, or job ineligible | Enable publishing (§3/§4), approve the publication in Admin → Telegram, check eligibility rules (§4). |

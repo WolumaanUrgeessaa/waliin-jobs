@@ -35,6 +35,17 @@ export type Env = z.infer<typeof envSchema>;
 const PLACEHOLDER_SECRET = 'replace_with_long_random_secret';
 const PLACEHOLDER_BOOTSTRAP_PASSWORD = 'replace_me_before_setup';
 
+/**
+ * True for known shipped tutorial values (see .env.example) that must be
+ * replaced with a real secret before use. Matches the leading segment so all
+ * `replace_with_*` / `replace_me_*` / `changeme*` variants are caught.
+ */
+export function isPlaceholderValue(value: string | undefined): boolean {
+  if (!value) return false;
+  const v = value.trim().toLowerCase();
+  return v.startsWith('replace_with') || v.startsWith('replace_me') || v.startsWith('changeme');
+}
+
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const parsed = envSchema.safeParse(source);
   if (!parsed.success) {
@@ -57,6 +68,11 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   if (env.TELEGRAM_PUBLISHING_ENABLED && (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHANNEL_ID)) {
     throw new Error(
       'Invalid environment configuration: TELEGRAM_BOT_TOKEN and TELEGRAM_CHANNEL_ID are required when TELEGRAM_PUBLISHING_ENABLED=true',
+    );
+  }
+  if (env.TELEGRAM_PUBLISHING_ENABLED && isPlaceholderValue(env.TELEGRAM_BOT_TOKEN)) {
+    throw new Error(
+      'Invalid environment configuration: TELEGRAM_BOT_TOKEN is still the placeholder value — create a bot with @BotFather and set a real token',
     );
   }
   return env;
