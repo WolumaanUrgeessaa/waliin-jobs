@@ -14,21 +14,9 @@ services:
     plan: free
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
-    dockerCommand: sh -c 'npm run migrate:deploy && node dist/src/server.js'
+    dockerCommand: /bin/bash -c "npm run migrate:deploy && exec node dist/src/server.js"
     healthCheckPath: /health/live
     initialDeployHook: node dist/src/seed/bootstrapAdmin.js
-    envVars:
-      - fromGroup: waliin-jobs-production
-
-databases:
-  - name: waliin-jobs-db
-    region: singapore
-    plan: free
-    postgresMajorVersion: "17"
-    databaseName: waliin_jobs
-
-envVarGroups:
-  - name: waliin-jobs-production
     envVars:
       - key: NODE_ENV
         value: production
@@ -53,3 +41,11 @@ envVarGroups:
         sync: false
       - key: WEB_BASE_URL
         sync: false
+
+databases:
+  - name: waliin-jobs-db
+    region: singapore
+    plan: free
+    postgresMajorVersion: "17"
+    databaseName: waliin_jobs
+
