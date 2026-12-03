@@ -1,0 +1,130 @@
+@import "tailwindcss";
+
+/* ─────────────────────────────────────────────────────────────────────────
+   DESIGN TOKENS — Waliin Jobs
+   All colours, fonts, shadows and radii are defined here once and consumed
+   as Tailwind utility classes throughout the application.
+───────────────────────────────────────────────────────────────────────── */
+@theme {
+  /* Brand */
+  --color-brand:       #0b4fc4;
+  --color-brand-dark:  #08378c;
+  --color-brand-light: #eaf1fd;
+  --color-brand-mid:   #3b72d4;
+
+  /* Accent (apply CTA) */
+  --color-accent:       #ff7a00;
+  --color-accent-dark:  #e06600;
+  --color-accent-light: #fff3e8;
+
+  /* Semantic status */
+  --color-success:       #16a34a;
+  --color-success-light: #f0fdf4;
+  --color-success-dark:  #15803d;
+  --color-danger:        #dc2626;
+  --color-danger-light:  #fef2f2;
+  --color-danger-dark:   #b91c1c;
+  --color-warning:       #d97706;
+  --color-warning-light: #fffbeb;
+  --color-warning-dark:  #b45309;
+  --color-info:          #0284c7;
+  --color-info-light:    #f0f9ff;
+  --color-info-dark:     #0369a1;
+
+  /* Neutral / text */
+  --color-ink:     #0f172a;
+  --color-muted:   #475569;
+  --color-subtle:  #94a3b8;
+  --color-line:    #e2e8f0;
+  --color-surface: #f8fafc;
+  --color-bg:      #ffffff;
+
+  /* Typography — Baskerville with Georgia serif fallback */
+  --font-sans:    Baskerville, 'Baskerville Old Face', 'Baskerville MT', 'Book Antiqua', Georgia, 'Times New Roman', serif;
+  --font-serif:   Baskerville, 'Baskerville Old Face', 'Baskerville MT', 'Book Antiqua', Georgia, 'Times New Roman', serif;
+  --font-mono:    Baskerville, 'Baskerville Old Face', 'Baskerville MT', 'Book Antiqua', Georgia, 'Times New Roman', serif;
+  --font-display: Baskerville, 'Baskerville Old Face', 'Baskerville MT', 'Book Antiqua', Georgia, 'Times New Roman', serif;
+
+  /* Shadows */
+  --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 0.10), 0 1px 2px -1px rgb(0 0 0 / 0.10);
+  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.10), 0 2px 4px -2px rgb(0 0 0 / 0.10);
+  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.10), 0 4px 6px -4px rgb(0 0 0 / 0.10);
+  --shadow-xl: 0 20px 25px -5px rgb(0 0 0 / 0.10), 0 8px 10px -6px rgb(0 0 0 / 0.10);
+
+  /* Z-index scale */
+  --z-base:    0;
+  --z-raised:  10;
+  --z-sticky:  100;
+  --z-overlay: 200;
+  --z-modal:   300;
+  --z-toast:   400;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   DARK MODE OVERRIDES
+───────────────────────────────────────────────────────────────────────── */
+.dark {
+  --color-ink:     #f1f5f9;
+  --color-muted:   #94a3b8;
+  --color-subtle:  #475569;
+  --color-line:    #1e293b;
+  --color-surface: #0f172a;
+  --color-bg:      #020617;
+
+  --color-brand-light: #1e3a6e;
+  --color-accent-light: #431a00;
+  --color-success-light: #052e16;
+  --color-danger-light:  #3b0a0a;
+  --color-warning-light: #431407;
+  --color-info-light:    #082f49;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   BASE STYLES — Geist Serif for every element
+───────────────────────────────────────────────────────────────────────── */
+*, *::before, *::after {
+  font-family: var(--font-sans);
+}
+
+body {
+  color: var(--color-ink);
+  background-color: var(--color-bg);
+}
+
+/* Code / pre / textarea */
+code, pre, kbd, samp, textarea.font-mono {
+  font-family: Baskerville, 'Baskerville Old Face', 'Baskerville MT', 'Book Antiqua', Georgia, 'Times New Roman', serif;
+}
+
+/* Universal focus ring */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   REDUCED MOTION
+───────────────────────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+html[data-animations-enabled='false'] *,
+html[data-animations-enabled='false'] *::before,
+html[data-animations-enabled='false'] *::after {
+  animation-duration: 0ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0ms !important;
+  scroll-behavior: auto !important;
+}
