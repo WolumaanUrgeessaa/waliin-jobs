@@ -14,7 +14,7 @@ services:
     plan: free
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
-    dockerCommand: /bin/bash -c "npm run migrate:deploy && exec node dist/src/server.js"
+    dockerCommand: '/bin/bash -c npm run migrate:deploy && exec node dist/src/server.js'
     healthCheckPath: /health/live
     initialDeployHook: node dist/src/seed/bootstrapAdmin.js
     envVars:
@@ -48,4 +48,3 @@ databases:
     plan: free
     postgresMajorVersion: "17"
     databaseName: waliin_jobs
-
