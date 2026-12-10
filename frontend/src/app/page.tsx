@@ -1,6 +1,5 @@
 import Link from 'next/link';
-import type { Metadata } from 'next';
-import { JobCard } from '@/components/JobCard';
+import type { Metadata } from 'next';import { JobCard } from '@/components/JobCard';
 import { SearchBar } from '@/components/SearchBar';
 import { apiGet } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
@@ -43,7 +42,7 @@ export default async function HomePage() {
 
   return (
     <div>
-      <section className="bg-gradient-to-b from-brand-light to-white">
+      <section className="bg-gradient-to-b from-brand-light to-bg">
         <div className="mx-auto max-w-6xl px-4 py-14 sm:py-20">
           <p className="text-sm font-semibold uppercase tracking-wide text-brand">
             Ethiopia job discovery
@@ -58,11 +57,16 @@ export default async function HomePage() {
           <div className="mt-8 max-w-2xl">
             <SearchBar />
           </div>
-          {latestChecked ? (
-            <p className="mt-4 text-xs text-muted">
-              Source data last refreshed {formatDateTime(latestChecked)} (UTC).
-            </p>
-          ) : null}
+          <div className="mt-4 flex flex-wrap items-center gap-4">
+            {latestChecked ? (
+              <p className="text-xs text-muted">
+                Source data last refreshed {formatDateTime(latestChecked)} (UTC).
+              </p>
+            ) : null}
+            <Link href="/career/register" className="text-sm font-semibold text-brand hover:underline">
+              Build your career profile →
+            </Link>
+          </div>
         </div>
       </section>
 
@@ -99,7 +103,7 @@ export default async function HomePage() {
                 <li key={category.id}>
                   <Link
                     href={`/categories/${category.slug}`}
-                    className="flex items-center justify-between rounded-lg border border-line bg-white px-4 py-3 text-sm font-medium text-ink hover:border-brand hover:text-brand"
+                    className="flex items-center justify-between rounded-lg border border-line bg-bg px-4 py-3 text-sm font-medium text-ink hover:border-brand hover:text-brand"
                   >
                     <span>{category.name}</span>
                     <span className="text-xs text-muted">{category.jobCount}</span>
@@ -119,7 +123,7 @@ export default async function HomePage() {
               <li key={region.id}>
                 <Link
                   href={`/locations/${region.slug}`}
-                  className="inline-flex items-center gap-2 rounded-full border border-line bg-white px-4 py-2 text-sm font-medium text-ink hover:border-brand hover:text-brand"
+                  className="inline-flex items-center gap-2 rounded-full border border-line bg-bg px-4 py-2 text-sm font-medium text-ink hover:border-brand hover:text-brand"
                 >
                   {region.name}
                   <span className="text-xs text-muted">{region.jobCount}</span>
@@ -132,23 +136,32 @@ export default async function HomePage() {
 
       <section className="border-t border-line">
         <div className="mx-auto grid max-w-6xl gap-8 px-4 py-12 sm:grid-cols-3">
-          <div>
-            <h3 className="font-semibold text-ink">Permitted sources only</h3>
-            <p className="mt-2 text-sm text-muted">
+          <div className="flex flex-col gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-light text-brand">
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 12l2 2 4-4"/><path d="M21 12c0 4.97-4.03 9-9 9S3 16.97 3 12 7.03 3 12 3s9 4.03 9 9z"/></svg>
+            </div>
+            <h3 className="font-display font-semibold text-ink">Permitted sources only</h3>
+            <p className="text-sm text-muted">
               We collect listings only from sources whose terms and access rules have been
               reviewed — never through paywalls, logins, or blocked access.
             </p>
           </div>
-          <div>
-            <h3 className="font-semibold text-ink">Clear attribution</h3>
-            <p className="mt-2 text-sm text-muted">
+          <div className="flex flex-col gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-light text-brand">
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>
+            </div>
+            <h3 className="font-display font-semibold text-ink">Clear attribution</h3>
+            <p className="text-sm text-muted">
               Every listing shows its source, original link, and freshness so you can judge what
               you are reading.
             </p>
           </div>
-          <div>
-            <h3 className="font-semibold text-ink">Apply at the original</h3>
-            <p className="mt-2 text-sm text-muted">
+          <div className="flex flex-col gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent-light text-accent">
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+            </div>
+            <h3 className="font-display font-semibold text-ink">Apply at the original</h3>
+            <p className="text-sm text-muted">
               Waliin Jobs never accepts applications. One click takes you to the employer or
               publisher to apply.
             </p>

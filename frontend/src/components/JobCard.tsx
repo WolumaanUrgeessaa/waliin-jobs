@@ -8,7 +8,7 @@ export function JobCard({ job }: { job: JobListItem }) {
   const deadlinePassed = isDeadlinePast(job.deadlineAt);
 
   return (
-    <article className="rounded-xl border border-line bg-white p-4 transition-shadow hover:shadow-md sm:p-5">
+    <article className="rounded-xl border border-line bg-bg p-4 transition-shadow hover:shadow-md sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h3 className="text-base font-semibold text-ink sm:text-lg">
@@ -34,7 +34,7 @@ export function JobCard({ job }: { job: JobListItem }) {
         </div>
         <div className="flex gap-1">
           <dt className="font-medium">Deadline:</dt>
-          <dd className={deadlinePassed ? 'text-red-700' : undefined}>
+          <dd className={deadlinePassed ? 'text-danger font-medium' : undefined}>
             {deadline ?? 'Not specified'}
           </dd>
         </div>

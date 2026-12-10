@@ -9,6 +9,76 @@ This file tracks execution of that proposal. Update checkboxes as tasks are **ac
 - `[x]` done (implemented + gate executed)
 - `[!]` blocked (reason recorded in Progress Log)
 
+## Repository audit for AI career system (2026-10-29)
+
+### What exists today
+
+- Backend is a Prisma/Express service with PostgreSQL + Redis, focused on job ingestion, moderation, and public job search. Core evidence: [backend/prisma/schema.prisma](backend/prisma/schema.prisma), [backend/src/routes/index.ts](backend/src/routes/index.ts), [backend/src/app.ts](backend/src/app.ts), [backend/src/middleware/auth.ts](backend/src/middleware/auth.ts).
+- The pre-AI data model had users, jobs, categories, locations, source permissions, audit logs, and Telegram publication state. The current uncommitted changes add candidate profile, career interests, CVs, letters, AI usage, and structured sections in [backend/prisma/schema.prisma](backend/prisma/schema.prisma).
+- The public frontend is a Next.js app for jobs, categories, locations, SEO, and admin panels. The current uncommitted changes add candidate registration and a career workspace in [frontend/src/app/career](frontend/src/app/career).
+- The environment layer is already structured for fail-fast config and server-only secrets. Evidence: [backend/src/config/env.ts](backend/src/config/env.ts) and [.env.example](.env.example).
+
+### Architectural decision
+
+The cleanest path is to add the AI career feature set as a new, isolated domain layer that reuses the existing auth, session, Prisma, and admin/public API patterns instead of rebuilding the app. This preserves the current job-board architecture and minimizes risk to the live functionality.
+
+### Planned phases
+
+1. Phase A — schema and ownership model
+   - Add candidate/user profile tables, career-preference tables, CV version storage, generated-letter storage, and AI usage tracking.
+   - Keep ownership via user-scoped foreign keys and per-user access checks.
+   - Add reversible Prisma migrations and keep existing job ingestion tables intact.
+
+2. Phase B — profile and preference management
+   - Create a structured profile form flow with sections for summary, experience, education, skills, certifications, projects, and career interests.
+   - Support draft save, completeness scoring, and validation without duplicate profile records.
+   - Reuse saved data across CV and application-letter generation.
+
+3. Phase C — document generation
+   - Add server-side CV generation logic and application-letter generation driven by selected vacancy + verified profile data + missing-information warnings.
+   - Keep outputs editable and exportable, with print/PDF-friendly renderers.
+   - Prevent fabrication by requiring explicit source-of-truth profile fields and flagging gaps.
+
+4. Phase D — AI provider architecture
+   - Implement a provider-independent AI service with Gemini as primary, Groq as optional fallback, environment-controlled model selection, and strict no-paid-model auto-switching.
+   - Add quota-aware error handling, retries with sane limits, safe redaction, request-size controls, and provider failure fallback behavior.
+
+5. Phase E — matching and assistant UX
+   - Add deterministic skill/experience matching separate from AI-generated interpretation.
+   - Add explainability and a career assistant that stays within authorized modules and user scope.
+   - Keep profile information and AI suggestions visually distinct.
+
+6. Phase F — tests, migration validation, and release
+   - Add backend tests for profile CRUD, document generation, access control, provider failures, and migration safety.
+   - Verify frontend rendering, edit flows, previews, and export states.
+   - Run the full lint/typecheck/test/build workflow before release.
+
+### Key risks and constraints
+
+- The request is far larger than the current repo’s domain and would require several database migrations and UI flows; it cannot be safely implemented in a single patch without a staged rollout.
+- The existing app intentionally avoids external paid AI usage. Any implementation must keep Gemini/Groq configuration behind env checks and must never silently switch to paid models.
+- Candidate data is sensitive. The implementation should minimize personal identifiers sent to AI providers and add explicit consent / safety notices before external processing.
+
+### Provider verification (2026-10-29)
+
+- Official Gemini model documentation lists `gemini-3.5-flash-lite` as a current stable text model and lists `gemini-2.0-flash` as shut down. Gemini free-tier limits are account/project-specific and can change; the application therefore requires an explicit operator confirmation flag and does not infer a free quota from the model name.
+- The official Groq model list currently describes `llama-3.1-8b-instant` as Enterprise rather than a generally free model. Groq fallback stays disabled by default and requires an explicit model ID plus an operator confirmation that this account/model is free before enabling.
+- Sources: https://ai.google.dev/gemini-api/docs/models, https://ai.google.dev/gemini-api/docs/pricing, https://ai.google.dev/gemini-api/docs/rate-limits, https://console.groq.com/docs/models, https://console.groq.com/docs/rate-limits.
+
+### Database verification (2026-10-29)
+
+- `backend/.env` configures PostgreSQL at loopback `localhost:5433`, database `waliin_jobs`; `docker-compose.yml` maps the project PostgreSQL service to host port 5433.
+- A guarded, read-only identity query confirmed `localhost:5433` routes to database `waliin_jobs`, user `postgres`, on the local Docker PostgreSQL container.
+- The additive migration `20261029110000_candidate_career_workspace` was reviewed for destructive SQL and applied with `npm run migrate:deploy`; subsequent `npx prisma migrate status` reports the schema up to date. No reset/drop was run.
+
+### Career workspace delivery (2026-10-30)
+
+- Candidate-only registration/login, profile and preference CRUD, structured employment/education/skills/certifications/projects/achievements/languages, profile completeness, consent-gated AI assistance, owner-scoped CV/letter CRUD, deterministic vacancy tailoring/matching, and HTML print/PDF export are implemented.
+- Refinement on 2026-10-30: replaced candidate profile/preference browser prompts with responsive inline forms and in-page delete confirmation; added personal-name editing, completeness guidance, explicit workspace navigation, deterministic job matching, document status/history/delete actions, three selectable CV templates, and editable AI suggestion actions for CV/letters. Existing API ownership, CSRF, candidate-role, and consent gates remain in place.
+- AI integrations are server-side and remain disabled by default. AI calls require an operator-confirmed free-tier model flag; Groq is optional and fallback is one configured call only after transient/quota responses. Successful and failed provider outcomes are persisted to `AiUsageLog` using operation/request-shape metadata, provider/model, status, and token counts when supplied; prompt/output content and keys are not stored. A configurable `AI_DAILY_REQUEST_LIMIT` defaults to 20, alongside the 10/minute burst limiter. The implementation does not verify provider account billing/free-tier status at runtime, so an operator must confirm account/model eligibility before enabling AI.
+- Validation on 2026-10-30 after refinement: backend lint, typecheck, and production build pass; frontend lint, typecheck, and production build pass; focused career/provider tests pass (18/18); full backend suite pass (14 files, 173 tests). Existing additive migration remains the current schema; no new migration was required.
+- Remaining limitations: CV export is print-friendly HTML with browser Print/Save-as-PDF, not a server-generated PDF; no automated frontend component or browser end-to-end suite exists; provider free-tier/billing status is not machine-verifiable; deployment readiness still depends on environment-specific secrets, TLS/proxy, database/Redis backups, and operator smoke checks. Do not claim production readiness solely from local gates.
+
 ## Owner-approved deviations from the proposal
 
 | # | Proposal rule | Approved decision | Notes |
@@ -167,6 +237,42 @@ Ethiopian portals with recorded permission evidence.
   Backend 152/152 ✅.
 
 ---
+
+## Premium Career Hub — implementation audit (2026-11-28)
+
+Existing foundation:
+- Candidate profiles, CV/letter generation, AI assistance, job matching, applications, notifications, and admin role controls are already implemented.
+- No membership, entitlement, premium feature, or employment-outcome models existed before this work.
+
+Integration approach:
+- Add server-side membership/plans/whitelist/history/entitlement models and a centralized entitlement snapshot service.
+- Keep candidate premium APIs owner-scoped and admin management role-protected.
+- Keep paid activation disabled: plans and payment references may be modeled, but no provider or real payment flow is activated.
+- Build the candidate Premium Career Hub and admin Premium memberships surface over those APIs.
+
+Current implementation status (refreshed 2026-11-28):
+- [x] Premium access-control fixes: ADMIN-only premium routes; paid activation rejected absent verified payment integration; whitelist path revoked on suspend/cancel/revoke; plan feature allow-list; complimentary whitelist defaults; effective expiry/inactive-account status; membership expiry worker; plan management and access-request decisions.
+- [!] Feature gating: central entitlement check is used by premium personal analytics, but existing AI/CV/matching operations do not yet have an agreed free/premium product map and are not gated. Do not paywall established workflows until that map is defined.
+- [!] Membership lifecycle: plan CRUD, whitelist/promotional grants, suspend/cancel/revoke, expiry processing, access request decisions and history/search are present. No default prices/plans, payment provider, subscription-term history, email events, configurable limits, or complete history reporting.
+- [!] Employment outcome foundation: candidate-owned outcome schema, duplicate guards, candidate report/list/edit API, linked application attribution, candidate status/history UI, ADMIN review queue and decision audit are present. Evidence upload/private retrieval, employer confirmation, full request-information handling, retention workflow, and notifications remain open.
+- [!] Impact analytics foundation: central current-state counts and documented base formulas; threshold-protected public summary; ADMIN-only current summary; premium-gated candidate personal counts. Trends, reporting periods, time-to-outcome, full funnel/platform/premium/employer KPIs, export/drill-down, threshold UI, and snapshot correction workflows remain open.
+- [x] Application tracker audit items closed in the current worktree: candidate search/date/sort/pagination/status coverage, reapplication aligned to unique constraint, consent audit fields, initial actor history, no-response, monotonic external statuses, upcoming-interview and withdrawal notifications with retry dedupe, supporting-document snapshots, and per-user notification preferences. Recorded offer details remain open.
+- [x] Add focused backend tests for premium entitlement expiry/feature behavior and for employment ownership/self-report/attribution and impact denominator/privacy rules.
+
+Latest validation (2026-11-28):
+- Backend: `npm run typecheck` ✅; `npm run build` ✅; focused ESLint on modified backend files passed before the final reporting-period field change; full `npm test` ✅ **234/234 tests across 24 files** using `waliin_jobs_test` after all backend changes.
+- Frontend: `npm run typecheck` ✅; `npm run build` ✅; focused ESLint on modified outcomes/premium/admin UI passed before the final reporting-period label change; isolated configured Playwright registration/email-verification run ✅ **5/5** (single worker). A run overlapping Prisma status checks was flaky (3/5); the uncontended rerun passed.
+- Prisma: schema validation ✅; additive migrations deployed to local `waliin_jobs` and isolated `waliin_jobs_test`; both report **15/15 migrations up to date**. No reset/drop was run.
+- Full-project `npm run lint` was not established as green in this pass; targeted ESLint for modified backend/frontend files passed. Earlier full frontend lint reported a premium-page React hook warning, which has since been fixed in the current code.
+
+Latest continuation (2026-12-01):
+- [x] C1 CV Studio: structured section editor (with advanced JSON access), rendered preview/export, exact-term title/description comparison, CV content checklist, and consent-gated section suggestions.
+- [x] C2 application letters: formal/warm/concise deterministic styles, confirmed regeneration, and candidate-owned application-linked generation. Cross-candidate access and vacancy/application mismatch are rejected.
+- [!] C3 job matching: explainable skill/experience/education score breakdown, structured evidence including certifications, unmatched-term guidance, and an on-demand top-five approved vacancy recommender in the career workspace (excludes already-applied jobs). Broader evidence extraction and ranking coverage remain.
+- [x] Added nullable `ApplicationLetter.applicationId` relation with migration `20261201110000_application_letter_application_link`; applied with the pending notification-preferences migration to local `waliin_jobs`. Prisma status: **17/17 up to date**. No reset/drop.
+- [x] Focused profile integration tests **10/10**, career-document tests **9/9**, backend/frontend typechecks, Prisma validation, and `/health/live` plus `/career` HTTP 200.
+- [!] Latest full backend suite remains **199 passed, 33 skipped, 4 failing files** (admin/security login and cleanup fixtures, seed state, and Telegram login); not attributed to the CV/letter changes. Focused ESLint stalled and remains unverified.
+- Next: broaden C3 evidence/ranking tests, then continue C4 application intelligence.
 
 ## Progress Log
 

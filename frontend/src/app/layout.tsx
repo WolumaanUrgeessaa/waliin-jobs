@@ -1,16 +1,11 @@
 import type { Metadata } from 'next';
-import { Libre_Baskerville } from 'next/font/google';
+import { Toaster } from 'sonner';
 import './globals.css';
-import { Footer } from '@/components/Footer';
-import { Header } from '@/components/Header';
+import { ThemeProvider } from '@/components/ui/ThemeProvider';
+import { PublicShell }   from '@/components/PublicShell';
+import { PublicSettingsProvider } from '@/components/PublicSettingsProvider';
 
-const baskerville = Libre_Baskerville({
-  variable: '--font-baskerville',
-  subsets: ['latin'],
-  weight: ['400', '700'],
-  style: ['normal', 'italic'],
-});
-
+/* ── Metadata ────────────────────────────────────────────────────────── */
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000';
 
 export const metadata: Metadata = {
@@ -32,24 +27,42 @@ export const metadata: Metadata = {
   },
 };
 
+/* ── Root layout ─────────────────────────────────────────────────────── */
 export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (
     <html
       lang="en"
-      className={`${baskerville.variable} h-full antialiased`}
+      suppressHydrationWarning
+      className={`h-full antialiased`}
     >
-      <body className="flex min-h-full flex-col bg-white text-ink">
-        <a
-          href="#main-content"
-          className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-brand focus:px-4 focus:py-2 focus:text-white"
-        >
-          Skip to content
-        </a>
-        <Header />
-        <main id="main-content" className="flex-1">
-          {children}
-        </main>
-        <Footer />
+      <head>
+        {/*
+         * Anti-flicker: synchronously applies `dark` class before React
+         * hydration — prevents flash of wrong-theme content.
+         */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var t=localStorage.getItem('wj-theme');var dark=t==='dark'||(t!=='light'&&window.matchMedia('(prefers-color-scheme:dark)').matches);document.documentElement.classList.toggle('dark',dark);}catch(e){}})();`,
+          }}
+        />
+      </head>
+      <body className="flex min-h-full flex-col bg-bg text-ink">
+        <ThemeProvider>
+          <PublicSettingsProvider>
+            <PublicShell>{children}</PublicShell>
+          </PublicSettingsProvider>
+
+          {/*
+           * Single global Toaster — top-right for both public and admin.
+           * Admin panel layout no longer adds its own Toaster.
+           */}
+          <Toaster
+            position="top-right"
+            richColors
+            closeButton
+            toastOptions={{ classNames: { toast: 'text-sm' } }}
+          />
+        </ThemeProvider>
       </body>
     </html>
   );

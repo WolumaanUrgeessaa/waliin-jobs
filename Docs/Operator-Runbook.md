@@ -1,6 +1,6 @@
 # Operator Runbook
 
-Day-2 operations for the Waliin-Jobs backend/worker/frontend. Assumes repo root compose stack (`waliin-jobs-postgres` on 5433, `waliin-jobs-redis` on 6379).
+Day-2 operations for the Waliin-Jobs backend/worker/frontend. The service map below describes local development using the repo-root Compose stack. Production process supervision and data-service topology are deployment-specific; see `Deployment-Environment.md` for the recommended manual single-host plan.
 
 ## Service map
 
@@ -23,7 +23,7 @@ Health: `GET :4000/health/live` (liveness), `GET :4000/health/ready` (DB + Redis
    - **Permission status not PERMITTED** or `enabled=false` — expected for onboarding sources (see `Docs/Source-Onboarding-Policy.md` §18). Enable only after review.
    - **429/5xx from the site** — backoff handles it: `failureCount` grows, `nextRunAt` is pushed out exponentially. No action needed until it recovers.
    - **Rate limited repeatedly** — lengthen the source's `intervalMinutes`, or pause it (`enabled=false`).
-   - **HTML adapter** (`sourceType=HTML`) — throws `not implemented`; only `API`, `RSS`, `CSV`, `MANUAL` are runnable.
+   - **HTML adapter** (`sourceType=HTML`) — supports sitemap, sitemap-index, selector-based listing pagination, and Next.js `__NEXT_DATA__` discovery. Detail extraction can use full-page selectors, listing-item selectors, or mapped `nextDataItem` fields. It requires valid source-specific JSON configuration and a successful connection test; it does not execute JavaScript or bypass anti-bot challenges.
    - **Expired credentials** for authenticated APIs — update `integrationConfig` (admin → Source edit). Config is write-only through the API; tokens are never returned.
 3. Force a one-off run: admin → Sources → **Run now** (rejects disabled/non-PERMITTED sources). Or `POST /api/v1/admin/sources/:id/run` with CSRF header.
 4. If Redis is down: source lock and schedule fail — restore Redis, then re-trigger.

@@ -1,6 +1,21 @@
 # Deployment Smoke-Test Checklist
 
-Phase 7.5/7.6. Clean-setup checklist ending with a **production-build smoke test**. Execute top-to-bottom; every step must show the stated result.
+Phase 7.5/7.6. Clean-setup checklist ending with a **production-build smoke test**. Execute top-to-bottom; every step must show the stated result. Historical execution records below are not substitutes for a current run.
+
+## Current verification status
+
+**Execution date:** 2026-11-03  
+**Environment:** Windows desktop (`KerchansheGroup`), Waliin-Jobs workspace  
+**Scope:** Backend deployment-readiness review; no deployment or production data changes were made.
+
+- Backend lint: **PASS**.
+- Backend TypeScript typecheck: **PASS**.
+- Backend production build (`prisma generate` + `tsc -p tsconfig.build.json`): **PASS**.
+- Infrastructure-independent backend tests: **PASS — 66/66 tests across 5 files**.
+- Full backend integration/API suite: **BLOCKED**. Docker API access was denied; PostgreSQL `127.0.0.1:5433` and Redis `127.0.0.1:6379` were unavailable, and local socket binding was restricted. The full run recorded 84 passed, 52 skipped, and 37 infrastructure-dependent failures.
+- Current production API, worker, database, Redis, HTTPS, and 14-row smoke checks: **NOT VERIFIED in this environment**.
+
+Run the complete checklist on a host with the selected production data services available before sign-off.
 
 ## A. Prerequisites
 
@@ -97,4 +112,4 @@ npm run start                           # :3000
 
 | Date | Commit | Result | Notes |
 |---|---|---|---|
-| 2026-10-22 | `58aa0fa` + Phase 7 docs | **14/14 PASS** | Local production-build smoke on Windows/Docker. Backend `npm run build` → `dist/`; API+worker run with `NODE_ENV=production` + non-placeholder `SESSION_SECRET`/`ADMIN_BOOTSTRAP_PASSWORD` (dotenv yields to process env); placeholder-secret hard-stop verified earlier. Web: existing `next build` + `next start`. Health `/health/live` + `/health/ready` 200; jobs API + demo detail OK; admin login 200 (session+csrf cookies) and authed admin read 200 via curl (PS `Invoke-WebRequest` drops manual Cookie headers — harness quirk, not an app bug); unauth admin 401; home/jobs canonicals present; job detail JSON-LD; sitemap 42 URLs, EXPIRED demo slug excluded; admin noindex; `JOB_COLLECTION_ENABLED=false` → 0 import runs since worker start; Telegram disabled → 0 SENT publications, admin page 200. Worker drained leftover test-queue entries as `NOT_FOUND` (deleted rows) — no messages sent. |
+| 2026-10-22 | `58aa0fa` + Phase 7 docs | **HISTORICAL: 14/14 PASS** | Historical local production-build smoke on Windows/Docker. This result is retained for traceability and is not the current verification status above. Backend `npm run build` → `dist/`; API+worker run with `NODE_ENV=production` + non-placeholder `SESSION_SECRET`/`ADMIN_BOOTSTRAP_PASSWORD` (dotenv yields to process env); placeholder-secret hard-stop verified earlier. Web: existing `next build` + `next start`. Health `/health/live` + `/health/ready` 200; jobs API + demo detail OK; admin login 200 (session+csrf cookies) and authed admin read 200 via curl (PowerShell `Invoke-WebRequest` drops manual Cookie headers — harness quirk, not an app bug); unauth admin 401; home/jobs canonicals present; job detail JSON-LD; sitemap 42 URLs, EXPIRED demo slug excluded; admin noindex; `JOB_COLLECTION_ENABLED=false` → 0 import runs since worker start; Telegram disabled → 0 SENT publications, admin page 200. Worker drained leftover test-queue entries as `NOT_FOUND` (deleted rows) — no messages sent. |

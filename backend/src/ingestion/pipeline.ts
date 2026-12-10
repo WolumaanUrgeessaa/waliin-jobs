@@ -11,6 +11,7 @@ import { contentHashOf } from './normalize.js';
 import { safeFetch } from './httpClient.js';
 import { robotsGuard } from './robots.js';
 import type { NormalizedListing, SafeHttpClient } from './types.js';
+import { getSettings, type JobsSettings } from '../services/settings.js';
 
 export interface ImportRunResult {
   status: 'SUCCEEDED' | 'PARTIAL' | 'FAILED';
@@ -44,9 +45,11 @@ function makeHttpClient(sourceRateLimit: number | null): SafeHttpClient {
 async function upsertListing(
   sourceId: string,
   listing: NormalizedListing,
+  jobDefaults: JobsSettings,
 ): Promise<{ outcome: 'created' | 'updated' | 'unchanged'; jobId: string }> {
   const hash = contentHashOf(listing);
   const now = new Date();
+  const defaultDeadlineAt = new Date(now.getTime() + jobDefaults.defaultExpirationDays * 24 * 60 * 60 * 1000);
 
   let existing = null;
   if (listing.sourceExternalId) {
@@ -81,16 +84,22 @@ async function upsertListing(
   };
 
   if (existing) {
+    const currentDeadline = listing.deadlineAt ?? existing.deadlineAt;
+    const shouldReactivate =
+      (existing.status === 'NEEDS_RECHECK' || existing.status === 'EXPIRED') &&
+      (!currentDeadline || currentDeadline.getTime() >= now.getTime());
+    const reactivation = shouldReactivate ? { status: 'ACTIVE' as const } : {};
+
     if (existing.contentHash === hash) {
       await prisma.job.update({
         where: { id: existing.id },
-        data: { lastSeenAt: now, lastCheckedAt: now },
+        data: { lastSeenAt: now, lastCheckedAt: now, ...reactivation },
       });
       return { outcome: 'unchanged', jobId: existing.id };
     }
     await prisma.job.update({
       where: { id: existing.id },
-      data: { ...mappedFields, contentHash: hash, lastSeenAt: now, lastCheckedAt: now },
+      data: { ...mappedFields, contentHash: hash, lastSeenAt: now, lastCheckedAt: now, ...reactivation },
     });
     return { outcome: 'updated', jobId: existing.id };
   }
@@ -103,6 +112,10 @@ async function upsertListing(
         sourceExternalId: listing.sourceExternalId,
         slug: slugWithSuffix(listing.title, listing.sourceExternalId ?? listing.canonicalUrl),
         ...mappedFields,
+        deadlineAt: listing.deadlineAt ?? defaultDeadlineAt,
+        applicationMode: jobDefaults.defaultApplicationMode,
+        requiresCv: jobDefaults.defaultRequiresCv,
+        requiresApplicationLetter: jobDefaults.defaultRequiresApplicationLetter,
         contentHash: hash,
         status: 'ACTIVE',
         reviewStatus: 'PENDING',
@@ -120,6 +133,10 @@ async function upsertListing(
         sourceExternalId: listing.sourceExternalId,
         slug: slugWithSuffix(listing.title, `${listing.canonicalUrl}:${Date.now()}`),
         ...mappedFields,
+        deadlineAt: listing.deadlineAt ?? defaultDeadlineAt,
+        applicationMode: jobDefaults.defaultApplicationMode,
+        requiresCv: jobDefaults.defaultRequiresCv,
+        requiresApplicationLetter: jobDefaults.defaultRequiresApplicationLetter,
         contentHash: hash,
         status: 'ACTIVE',
         reviewStatus: 'PENDING',
@@ -185,6 +202,7 @@ export async function runImportRun(runId: string): Promise<ImportRunResult> {
     const config = adapter.validateConfig(source.integrationConfig);
     const client = makeHttpClient(source.rateLimit);
     const rawListings = await adapter.fetchListings(source.baseUrl, config, client);
+    const jobDefaults = await getSettings('jobs') as JobsSettings;
     counters.fetchedCount = Math.min(rawListings.length, MAX_LISTINGS_PER_RUN);
     const limited = rawListings.slice(0, MAX_LISTINGS_PER_RUN);
 
@@ -195,7 +213,7 @@ export async function runImportRun(runId: string): Promise<ImportRunResult> {
           counters.skippedCount += 1;
           continue;
         }
-        const { outcome, jobId } = await upsertListing(source.id, normalized);
+        const { outcome, jobId } = await upsertListing(source.id, normalized, jobDefaults);
         seenJobIds.push(jobId);
         if (outcome === 'created') {
           counters.createdCount += 1;

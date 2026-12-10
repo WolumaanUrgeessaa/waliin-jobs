@@ -34,7 +34,7 @@ export default async function CategoriesPage() {
             <li key={category.id}>
               <Link
                 href={`/categories/${category.slug}`}
-                className="flex items-center justify-between rounded-lg border border-line bg-white px-4 py-3 text-sm font-medium text-ink hover:border-brand hover:text-brand"
+                className="flex items-center justify-between rounded-lg border border-line bg-bg px-4 py-3 text-sm font-medium text-ink hover:border-brand hover:text-brand"
               >
                 <span>{category.name}</span>
                 <span className="text-xs text-muted">{category.jobCount} jobs</span>

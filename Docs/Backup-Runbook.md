@@ -1,16 +1,17 @@
 # Backup & Restore Runbook
 
-Target: Waliin-Jobs production stack (PostgreSQL 17 + Redis 7, both via Docker Compose from repo root).
+Target: Waliin-Jobs data services. The repo-root Docker Compose file is the local-development stack; production may use managed PostgreSQL/Redis or separately hardened services. This runbook's commands assume the named local containers and must be adapted for managed services.
 
 ## What must be backed up
 
 | Data store | Criticality | Notes |
 |---|---|---|
 | PostgreSQL (`waliin_jobs`) | **Critical** | Jobs, sources, admin users, Telegram channels/publications, audit logs, import runs, duplicate candidates |
-| Redis (`waliin-jobs-redis`) | Rebuildable | Admin sessions (15 min TTL), ingestion schedule locks, BullMQ queues |
+| Redis (`waliin-jobs-redis`) | Rebuildable | Admin sessions (12-hour sliding window), ingestion schedule locks, BullMQ queues |
 
-Redis content is **not** backup-critical:
-- Sessions expire quickly; users just log in again.
+Redis content is **not** authoritative backup data:
+- Sessions use a 12-hour sliding window; if Redis is lost, administrators and candidates may need to sign in again.
+- Queue and schedule state can be rebuilt by restarting the worker, but queued retries that were not persisted or recovered may need to be re-triggered or reviewed.
 - BullMQ jobs stuck in a crashed run are re-queued on worker restart (`queue.resume()` + `job.retry()` semantics), and each source has its own Redis lock with TTL.
 - Schedules (BullMQ repeatable jobs) are re-registered by `scheduleNextRun()` on worker boot.
 

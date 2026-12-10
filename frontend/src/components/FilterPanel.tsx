@@ -1,4 +1,8 @@
+'use client';
+
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { recordJobSearch } from '@/lib/recordJobSearch';
 import {
   EMPLOYMENT_TYPE_OPTIONS,
   EXPERIENCE_LEVEL_OPTIONS,
@@ -39,7 +43,7 @@ function SelectField({
         id={id}
         name={name}
         defaultValue={value ?? ''}
-        className="rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink"
+        className="rounded-lg border border-line bg-bg px-3 py-2 text-sm text-ink"
       >
         <option value="">Any</option>
         {options.map(([optionValue, optionLabel]) => (
@@ -61,6 +65,7 @@ export function FilterPanel({
   categories: CategoryItem[];
   regions: LocationItem[];
 }) {
+  const router = useRouter();
   const hasFilters = Boolean(
     values.region ||
       values.category ||
@@ -73,6 +78,7 @@ export function FilterPanel({
     <form
       action="/jobs"
       method="get"
+      onSubmit={(event) => { event.preventDefault(); const form = event.currentTarget; void recordJobSearch(form).then((destination) => router.push(destination)); }}
       className="rounded-xl border border-line bg-surface p-4"
       aria-label="Job filters"
     >

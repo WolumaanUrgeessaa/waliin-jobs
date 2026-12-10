@@ -429,6 +429,39 @@ describe('import pipeline (manual adapter, fixtures)', () => {
     expect(missing?.status).toBe('ACTIVE');
   });
 
+  it('reactivates re-seen jobs without reopening past-deadline jobs', async () => {
+    const source = await createManualSource([
+      { externalId: 'recheck-1', title: 'Rechecked Job', url: 'https://example.test/recheck/1' },
+      {
+        externalId: 'deadline-expired-1',
+        title: 'Closed Job',
+        url: 'https://example.test/recheck/2',
+        deadlineAt: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
+      },
+    ]);
+
+    await runImportRun((await createRun(source.id)).id);
+    await prisma.job.update({
+      where: { sourceId_sourceExternalId: { sourceId: source.id, sourceExternalId: 'recheck-1' } },
+      data: { status: 'NEEDS_RECHECK', reviewStatus: 'APPROVED' },
+    });
+    await prisma.job.update({
+      where: { sourceId_sourceExternalId: { sourceId: source.id, sourceExternalId: 'deadline-expired-1' } },
+      data: { reviewStatus: 'APPROVED' },
+    });
+
+    await runImportRun((await createRun(source.id)).id);
+
+    const jobs = await prisma.job.findMany({
+      where: { sourceId: source.id },
+      select: { sourceExternalId: true, status: true, reviewStatus: true },
+    });
+    const byExternalId = new Map(jobs.map((job) => [job.sourceExternalId, job]));
+
+    expect(byExternalId.get('recheck-1')).toMatchObject({ status: 'ACTIVE', reviewStatus: 'APPROVED' });
+    expect(byExternalId.get('deadline-expired-1')).toMatchObject({ status: 'EXPIRED', reviewStatus: 'APPROVED' });
+  });
+
   it('blocks overlapping runs via the per-source lock', async () => {
     const source = await createManualSource([
       { externalId: 'lock-1', title: 'Lock Test Job', url: 'https://example.test/lock/1' },

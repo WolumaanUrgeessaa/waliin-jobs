@@ -10,6 +10,7 @@ const ADMIN_PASSWORD = process.env.ADMIN_BOOTSTRAP_PASSWORD ?? 'replace_me_befor
 let adminAgent: ReturnType<typeof request.agent>;
 let editorAgent: ReturnType<typeof request.agent>;
 let editorUserId = '';
+let premiumCandidateId = '';
 let sourceId = '';
 let pendingJobId = '';
 let adminCsrf = '';
@@ -73,6 +74,17 @@ beforeAll(async () => {
   });
   editorUserId = editor.id;
 
+  const premiumCandidate = await prisma.user.create({
+    data: { email: `premium-candidate-${randomUUID()}@test.local`, name: 'Premium Test Candidate', role: 'CANDIDATE', isActive: true },
+  });
+  premiumCandidateId = premiumCandidate.id;
+  await prisma.membership.create({
+    data: { userId: premiumCandidate.id, source: 'ADMIN_WHITELIST', status: 'ACTIVE', reason: 'Authorization regression test' },
+  });
+  await prisma.premiumWhitelist.create({
+    data: { userId: premiumCandidate.id, source: 'ADMIN_WHITELIST', reason: 'Authorization regression test', grantedByUserId: (await prisma.user.findUniqueOrThrow({ where: { email: ADMIN_EMAIL }, select: { id: true } })).id },
+  });
+
   editorAgent = request.agent(app);
   const editorLogin = await editorAgent.post('/api/v1/admin/auth/login').send({
     email: editor.email,
@@ -89,6 +101,7 @@ afterAll(async () => {
   await prisma.job.deleteMany({ where: { sourceId } });
   await prisma.jobSource.deleteMany({ where: { id: sourceId } });
   await prisma.user.deleteMany({ where: { id: editorUserId } });
+  await prisma.user.deleteMany({ where: { id: premiumCandidateId } });
 });
 
 describe('admin auth & authorization', () => {
@@ -133,6 +146,31 @@ describe('admin auth & authorization', () => {
   it('forbids EDITOR from reading audit logs with 403', async () => {
     const res = await editorAgent.get('/api/v1/admin/audit-logs').set('x-csrf-token', editorCsrf);
     expect(res.status).toBe(403);
+  });
+
+  it('forbids EDITOR from managing premium memberships', async () => {
+    const res = await editorAgent.get('/api/v1/admin/premium/candidates').set('x-csrf-token', editorCsrf);
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe('FORBIDDEN');
+  });
+
+  it('does not allow manually activated paid premium access', async () => {
+    const res = await adminAgent
+      .post('/api/v1/admin/premium/grants')
+      .set('x-csrf-token', adminCsrf)
+      .send({ userId: premiumCandidateId, source: 'PAID', reason: 'Payment gate regression test' });
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('PAYMENT_INTEGRATION_REQUIRED');
+  });
+
+  it('revokes a parallel whitelist when membership access is suspended', async () => {
+    const res = await adminAgent
+      .post(`/api/v1/admin/premium/${premiumCandidateId}/suspend`)
+      .set('x-csrf-token', adminCsrf)
+      .send({ reason: 'Suspension regression test' });
+    expect(res.status).toBe(200);
+    const whitelist = await prisma.premiumWhitelist.findUnique({ where: { userId: premiumCandidateId } });
+    expect(whitelist?.revokedAt).toBeInstanceOf(Date);
   });
 
   it('blocks self-deactivation of the current admin account', async () => {

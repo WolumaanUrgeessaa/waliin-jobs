@@ -39,7 +39,7 @@ export default async function LocationsPage() {
               <li key={region.id}>
                 <Link
                   href={`/locations/${region.slug}`}
-                  className="inline-flex items-center gap-2 rounded-full border border-line bg-white px-4 py-2 text-sm font-medium text-ink hover:border-brand hover:text-brand"
+                  className="inline-flex items-center gap-2 rounded-full border border-line bg-bg px-4 py-2 text-sm font-medium text-ink hover:border-brand hover:text-brand"
                 >
                   {region.name}
                   <span className="text-xs text-muted">{region.jobCount}</span>

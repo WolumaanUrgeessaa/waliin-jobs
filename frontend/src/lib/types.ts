@@ -40,6 +40,11 @@ export interface PublicJobDetail extends JobListItem {
   descriptionText: string | null;
   canonicalUrl: string;
   applyUrl: string | null;
+  applicationMode: 'DIRECT' | 'EXTERNAL' | 'BOTH';
+  applicationEmail: string | null;
+  applicationInstructions: string | null;
+  requiresCv: boolean;
+  requiresApplicationLetter: boolean;
   firstSeenAt: string;
   lastSeenAt: string;
   sourceBaseUrl: string | null;

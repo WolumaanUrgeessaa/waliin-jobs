@@ -10,6 +10,9 @@ import {
 import { closePrisma } from './lib/prisma.js';
 import { runImportRun, runScheduledImport } from './ingestion/pipeline.js';
 import { markPublicationFailedAfterRetries, processPublication } from './telegram/publish.js';
+import { enqueueUpcomingInterviewNotifications, processApplicationNotificationOutboxBatch } from './services/applicationNotificationOutbox.js';
+import { processApplicationEmailOutboxBatch } from './services/applicationEmailOutbox.js';
+import { expirePremiumMemberships } from './services/premiumEntitlements.js';
 
 const workers: Worker[] = [];
 
@@ -84,6 +87,55 @@ telegramWorker.on('failed', (job, err) => {
 
 workers.push(ingestionWorker, telegramWorker);
 
+let outboxPollInProgress = false;
+async function pollApplicationNotificationOutbox(): Promise<void> {
+  if (outboxPollInProgress) return;
+  outboxPollInProgress = true;
+  try {
+    const upcomingQueued = await enqueueUpcomingInterviewNotifications();
+    if (upcomingQueued > 0) logger.info({ count: upcomingQueued }, 'upcoming interview notifications queued');
+    const [inAppResult, emailResult] = await Promise.allSettled([
+      processApplicationNotificationOutboxBatch(),
+      processApplicationEmailOutboxBatch(),
+    ]);
+    if (inAppResult.status === 'rejected') {
+      logger.warn({ errorCode: inAppResult.reason instanceof Error ? inAppResult.reason.name : 'IN_APP_OUTBOX_ERROR' }, 'in-app notification outbox poll failed');
+    }
+    if (emailResult.status === 'rejected') {
+      logger.warn({ errorCode: emailResult.reason instanceof Error ? emailResult.reason.name : 'EMAIL_OUTBOX_ERROR' }, 'email notification outbox poll failed');
+    }
+    if (inAppResult.status === 'fulfilled' && emailResult.status === 'fulfilled') {
+      const inApp = inAppResult.value;
+      const email = emailResult.value;
+      if (inApp.delivered || inApp.cancelled || inApp.failed || email.sent || email.failed || email.skipped) {
+        logger.info({ inApp, email }, 'application notification outbox batch processed');
+      }
+    }
+  } catch (error) {
+    logger.warn({ errorCode: error instanceof Error ? error.name : 'OUTBOX_POLL_ERROR' }, 'application notification outbox poll failed');
+  } finally {
+    outboxPollInProgress = false;
+  }
+}
+
+const outboxPollTimer = setInterval(() => void pollApplicationNotificationOutbox(), 5_000);
+outboxPollTimer.unref();
+void pollApplicationNotificationOutbox();
+
+const membershipExpiryTimer = setInterval(() => {
+  void expirePremiumMemberships().then((count) => {
+    if (count > 0) logger.info({ count }, 'premium memberships expired');
+  }).catch((error: unknown) => {
+    logger.warn({ errorCode: error instanceof Error ? error.name : 'PREMIUM_EXPIRY_ERROR' }, 'premium membership expiry pass failed');
+  });
+}, 60_000);
+membershipExpiryTimer.unref();
+void expirePremiumMemberships().then((count) => {
+  if (count > 0) logger.info({ count }, 'premium memberships expired');
+}).catch((error: unknown) => {
+  logger.warn({ errorCode: error instanceof Error ? error.name : 'PREMIUM_EXPIRY_ERROR' }, 'premium membership expiry pass failed');
+});
+
 for (const worker of workers) {
   worker.on('failed', (job, err) => {
     logger.warn(
@@ -100,6 +152,8 @@ logger.info({ queues: [INGESTION_QUEUE, TELEGRAM_QUEUE] }, 'Waliin-Jobs worker s
 
 async function shutdown(signal: string): Promise<void> {
   logger.info({ signal }, 'worker shutdown initiated');
+  clearInterval(outboxPollTimer);
+  clearInterval(membershipExpiryTimer);
   await Promise.allSettled(workers.map((worker) => worker.close()));
   await Promise.allSettled([closeQueues(), closePrisma()]);
   process.exit(0);

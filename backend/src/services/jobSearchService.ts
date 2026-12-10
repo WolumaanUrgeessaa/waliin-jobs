@@ -188,6 +188,11 @@ export interface PublicJobDetail extends JobListItem {
   descriptionText: string | null;
   canonicalUrl: string;
   applyUrl: string | null;
+  applicationMode: 'DIRECT' | 'EXTERNAL' | 'BOTH';
+  applicationEmail: string | null;
+  applicationInstructions: string | null;
+  requiresCv: boolean;
+  requiresApplicationLetter: boolean;
   firstSeenAt: string;
   lastSeenAt: string;
   sourceBaseUrl: string | null;
@@ -238,6 +243,11 @@ export async function getPublicJob(slugOrId: string): Promise<PublicJobDetail | 
     descriptionText: job.descriptionText,
     canonicalUrl: job.canonicalUrl,
     applyUrl: job.applyUrl,
+    applicationMode: job.applicationMode,
+    applicationEmail: job.applicationEmail,
+    applicationInstructions: job.applicationInstructions,
+    requiresCv: job.requiresCv,
+    requiresApplicationLetter: job.requiresApplicationLetter,
     firstSeenAt: job.firstSeenAt.toISOString(),
     lastSeenAt: job.lastSeenAt.toISOString(),
     sourceBaseUrl: job.source.baseUrl,

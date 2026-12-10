@@ -19,7 +19,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const csrf = readCookie('wj_csrf');
   const headers = new Headers(init?.headers);
   headers.set('accept', 'application/json');
-  if (init?.body && !headers.has('content-type')) {
+  if (init?.body && !headers.has('content-type') && !(init.body instanceof FormData)) {
     headers.set('content-type', 'application/json');
   }
   if (csrf && init?.method && init.method !== 'GET') {
@@ -52,5 +52,7 @@ export const adminApi = {
     request<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) }),
   patch: <T>(path: string, body: unknown) =>
     request<T>(path, { method: 'PATCH', body: JSON.stringify(body) }),
+  put: <T>(path: string, body?: BodyInit, init?: Omit<RequestInit, 'method' | 'body'>) =>
+    request<T>(path, { method: 'PUT', body, ...init }),
   delete: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
 };

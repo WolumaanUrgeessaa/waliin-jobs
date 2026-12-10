@@ -3,27 +3,31 @@ import type { Request, Response } from 'express';
 import { env } from '../config/env.js';
 import { ensureRedisConnected, getRedisClient } from './redis.js';
 import type { AuthUser } from '../types/auth.js';
+import { getSettings, type SecuritySettings } from '../services/settings.js';
 
 export const SESSION_COOKIE = 'wj_session';
 export const CSRF_COOKIE = 'wj_csrf';
-const SESSION_TTL_SECONDS = 12 * 60 * 60; // 12h sliding window
+const DEFAULT_SESSION_TTL_SECONDS = 12 * 60 * 60;
 
 interface SessionData {
   userId: string;
   role: string;
+  ttlSeconds?: number;
 }
 
 function sessionKey(id: string): string {
   return `wj:session:${id}`;
 }
 
-export async function createSession(user: AuthUser): Promise<{ sessionId: string; csrfToken: string }> {
+export async function createSession(user: AuthUser): Promise<{ sessionId: string; csrfToken: string; ttlSeconds: number }> {
   const sessionId = randomBytes(32).toString('hex');
   const csrfToken = randomBytes(32).toString('hex');
+  const security = await getSettings('security') as SecuritySettings;
+  const ttlSeconds = Math.max(5 * 60, Math.min(7 * 24 * 60 * 60, security.sessionTimeoutMinutes * 60 || DEFAULT_SESSION_TTL_SECONDS));
   await ensureRedisConnected();
-  const data: SessionData = { userId: user.id, role: user.role };
-  await getRedisClient().set(sessionKey(sessionId), JSON.stringify(data), { EX: SESSION_TTL_SECONDS });
-  return { sessionId, csrfToken };
+  const data: SessionData = { userId: user.id, role: user.role, ttlSeconds };
+  await getRedisClient().set(sessionKey(sessionId), JSON.stringify(data), { EX: ttlSeconds });
+  return { sessionId, csrfToken, ttlSeconds };
 }
 
 export async function getSession(sessionId: string): Promise<SessionData | null> {
@@ -37,9 +41,10 @@ export async function getSession(sessionId: string): Promise<SessionData | null>
   }
 }
 
-export async function refreshSession(sessionId: string): Promise<void> {
+export async function refreshSession(sessionId: string, ttlSeconds?: number): Promise<void> {
+  const sessionTtl = ttlSeconds ?? DEFAULT_SESSION_TTL_SECONDS;
   await ensureRedisConnected();
-  await getRedisClient().expire(sessionKey(sessionId), SESSION_TTL_SECONDS);
+  await getRedisClient().expire(sessionKey(sessionId), sessionTtl);
 }
 
 export async function deleteSession(sessionId: string): Promise<void> {
@@ -47,21 +52,21 @@ export async function deleteSession(sessionId: string): Promise<void> {
   await getRedisClient().del(sessionKey(sessionId));
 }
 
-export function setSessionCookies(res: Response, sessionId: string, csrfToken: string): void {
+export function setSessionCookies(res: Response, sessionId: string, csrfToken: string, ttlSeconds = DEFAULT_SESSION_TTL_SECONDS): void {
   const secure = env.NODE_ENV === 'production';
   res.cookie(SESSION_COOKIE, sessionId, {
     httpOnly: true,
     sameSite: 'lax',
     secure,
     path: '/',
-    maxAge: SESSION_TTL_SECONDS * 1000,
+    maxAge: ttlSeconds * 1000,
   });
   res.cookie(CSRF_COOKIE, csrfToken, {
     httpOnly: false,
     sameSite: 'lax',
     secure,
     path: '/',
-    maxAge: SESSION_TTL_SECONDS * 1000,
+    maxAge: ttlSeconds * 1000,
   });
 }
 

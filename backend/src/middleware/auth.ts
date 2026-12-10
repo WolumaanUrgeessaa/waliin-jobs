@@ -18,8 +18,8 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
     if (!user || !user.isActive) {
       throw new ApiError(401, 'Account is inactive', 'UNAUTHENTICATED');
     }
-    req.user = { id: user.id, email: user.email, name: user.name, role: user.role };
-    void refreshSession(sessionId).catch(() => undefined);
+    req.user = { id: user.id, email: user.email, name: user.name, role: user.role, photoUrl: user.photoUrl };
+    void refreshSession(sessionId, session.ttlSeconds).catch(() => undefined);
     next();
   } catch (err) {
     next(err);

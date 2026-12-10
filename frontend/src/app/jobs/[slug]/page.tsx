@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ApplyButton } from '@/components/ApplyButton';
+import { CareerJobActions } from '@/components/CareerJobActions';
 import { Badge } from '@/components/Badge';
 import { ApiError, apiGet } from '@/lib/api';
 import {
@@ -139,7 +140,7 @@ export default async function JobDetailPage({
         </Link>
       </nav>
 
-      <article className="mt-4 rounded-xl border border-line bg-white p-6 sm:p-8">
+      <article className="mt-4 rounded-xl border border-line bg-bg p-6 sm:p-8">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h1 className="text-2xl font-bold text-ink sm:text-3xl">{job.title}</h1>
@@ -217,8 +218,15 @@ export default async function JobDetailPage({
         </section>
 
         <div className="mt-8">
-          <ApplyButton applyUrl={job.applyUrl} employerName={job.employerName} />
+          <ApplyButton
+            jobId={job.id}
+            applyUrl={job.applyUrl}
+            applicationEmail={job.applicationEmail}
+            applicationMode={job.applicationMode}
+            employerName={job.employerName}
+          />
         </div>
+        <CareerJobActions jobId={job.id} />
       </article>
     </div>
   );

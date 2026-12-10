@@ -40,7 +40,7 @@ export function Pagination({
           <Link
             href={previous}
             rel="prev"
-            className="rounded-lg border border-line bg-white px-4 py-2 text-sm font-medium text-ink hover:border-brand hover:text-brand"
+            className="rounded-lg border border-line bg-bg px-4 py-2 text-sm font-medium text-ink hover:border-brand hover:text-brand"
           >
             ← Previous
           </Link>
@@ -53,7 +53,7 @@ export function Pagination({
           <Link
             href={next}
             rel="next"
-            className="rounded-lg border border-line bg-white px-4 py-2 text-sm font-medium text-ink hover:border-brand hover:text-brand"
+            className="rounded-lg border border-line bg-bg px-4 py-2 text-sm font-medium text-ink hover:border-brand hover:text-brand"
           >
             Next →
           </Link>

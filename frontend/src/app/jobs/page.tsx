@@ -32,23 +32,25 @@ export default async function JobsPage({
   const params = await searchParams;
 
   const filters: JobsFilterValues = {
-    q: first(params.q)?.trim() || undefined,
-    region: first(params.region) || undefined,
-    category: first(params.category) || undefined,
-    employmentType: first(params.employmentType) || undefined,
-    experienceLevel: first(params.experienceLevel) || undefined,
-    postedWithin: first(params.postedWithin) || undefined,
-    sort: first(params.sort) || 'newest',
+    q:              first(params.q)?.trim()           || undefined,
+    region:         first(params.region)              || undefined,
+    category:       first(params.category)            || undefined,
+    employmentType: first(params.employmentType)      || undefined,
+    experienceLevel:first(params.experienceLevel)     || undefined,
+    postedWithin:   first(params.postedWithin)        || undefined,
+    sort:           first(params.sort)                || 'newest',
   };
   const page = Math.max(1, Number.parseInt(first(params.page) ?? '1', 10) || 1);
 
   let jobs: JobSearchResult | null = null;
-  let categories: CategoryItem[] = [];
-  let regions: LocationItem[] = [];
-  let errorMessage: string | null = null;
+  let categories: CategoryItem[]   = [];
+  let regions: LocationItem[]      = [];
+  let errorMessage: string | null  = null;
 
   try {
     const [jobsRes, categoriesRes, locationsRes] = await Promise.all([
+      // No extra filters applied here — the backend already constrains
+      // to status=ACTIVE and reviewStatus=APPROVED for all sources.
       apiGet<JobSearchResult>(
         `/jobs${buildJobsQueryString({ ...filters, page, pageSize: 20 })}`,
         30,
@@ -56,9 +58,9 @@ export default async function JobsPage({
       apiGet<ListResponse<CategoryItem>>('/categories'),
       apiGet<ListResponse<LocationItem>>('/locations'),
     ]);
-    jobs = jobsRes;
+    jobs       = jobsRes;
     categories = categoriesRes.data;
-    regions = locationsRes.data.filter((location) => location.parentId === null);
+    regions    = locationsRes.data.filter((l) => l.parentId === null);
   } catch (error) {
     errorMessage =
       error instanceof ApiError && error.status === 400
@@ -71,12 +73,14 @@ export default async function JobsPage({
     if (value && key !== 'page') baseQuery.set(key, value);
   }
 
+  /* True when every job on this page is a demo/seed record */
+  const allDemo = jobs ? jobs.data.length > 0 && jobs.data.every((j) => j.isDemo) : false;
+
   return (
     <div className="mx-auto max-w-6xl px-4 py-10">
       <h1 className="text-2xl font-bold text-ink sm:text-3xl">Browse jobs</h1>
       <p className="mt-2 text-sm text-muted">
-        Search and filter active listings. Filters are saved in the page URL, so results can be
-        shared.
+        Search and filter active listings. Filters are saved in the page URL so results can be shared.
       </p>
 
       <div className="mt-6">
@@ -89,20 +93,31 @@ export default async function JobsPage({
 
       <section className="mt-8" aria-live="polite">
         {errorMessage ? (
-          <p className="rounded-lg border border-line bg-surface px-4 py-6 text-sm text-muted">
-            {errorMessage}
-          </p>
+          <div className="rounded-xl border border-line bg-surface px-4 py-8 text-center">
+            <p className="text-sm text-muted">{errorMessage}</p>
+          </div>
+
         ) : jobs && jobs.data.length > 0 ? (
           <>
-            <p className="mb-4 text-sm text-muted">
-              {jobs.meta.total} job{jobs.meta.total === 1 ? '' : 's'} found
-              {filters.q ? ` for “${filters.q}”` : ''}
-            </p>
+            {/* Result count + sample-data notice */}
+            <div className="mb-4 flex flex-wrap items-center gap-3">
+              <p className="text-sm text-muted">
+                {jobs.meta.total} job{jobs.meta.total === 1 ? '' : 's'} found
+                {filters.q ? ` for "${filters.q}"` : ''}
+              </p>
+              {allDemo && (
+                <span className="rounded-full bg-warning-light px-2.5 py-0.5 text-xs font-medium text-warning-dark">
+                  Sample data — live jobs appear once sources are configured and imported
+                </span>
+              )}
+            </div>
+
             <div className="grid gap-4">
               {jobs.data.map((job) => (
                 <JobCard key={job.id} job={job} />
               ))}
             </div>
+
             <Pagination
               page={jobs.meta.page}
               totalPages={jobs.meta.totalPages}
@@ -110,9 +125,10 @@ export default async function JobsPage({
               baseQuery={baseQuery}
             />
           </>
+
         ) : (
-          <div className="rounded-lg border border-line bg-surface px-4 py-10 text-center">
-            <p className="font-medium text-ink">No jobs match your search.</p>
+          <div className="rounded-xl border border-line bg-surface px-4 py-12 text-center">
+            <p className="font-bold text-ink">No jobs match your search.</p>
             <p className="mt-1 text-sm text-muted">
               Try removing filters or using a broader keyword.
             </p>

@@ -1,0 +1,51 @@
+services:
+  - type: keyvalue
+    name: waliin-jobs-cache
+    region: singapore
+    plan: free
+    maxmemoryPolicy: noeviction
+    persistenceMode: off
+    ipAllowList: []
+
+  - type: web
+    name: waliin-jobs-api
+    runtime: docker
+    region: singapore
+    plan: free
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    dockerCommand: /bin/bash -c "npm run migrate:deploy && exec node dist/src/server.js"
+    healthCheckPath: /health/live
+    initialDeployHook: node dist/src/seed/bootstrapAdmin.js
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: API_PORT
+        value: "10000"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: waliin-jobs-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: waliin-jobs-cache
+          property: connectionString
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: ADMIN_BOOTSTRAP_EMAIL
+        sync: false
+      - key: ADMIN_BOOTSTRAP_PASSWORD
+        sync: false
+      - key: API_BASE_URL
+        sync: false
+      - key: WEB_BASE_URL
+        sync: false
+
+databases:
+  - name: waliin-jobs-db
+    region: singapore
+    plan: free
+    postgresMajorVersion: "17"
+    databaseName: waliin_jobs
+
