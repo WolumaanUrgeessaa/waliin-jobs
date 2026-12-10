@@ -11,6 +11,7 @@ export const PREMIUM_FEATURES = [
   'priority_job_alerts',
   'advanced_career_analytics',
   'premium_career_resources',
+  'featured_candidate_visibility',
 ] as const;
 
 export type PremiumFeature = (typeof PREMIUM_FEATURES)[number];

@@ -9,6 +9,7 @@ import { ApiError } from '../middleware/errorHandler.js';
 import { analyzeCvAts, buildApplicationLetter, buildCvSnapshot, matchCandidateToJob } from '../services/careerDocuments.js';
 import { hasPremiumFeature } from '../services/premiumEntitlements.js';
 import { evaluateInterviewAnswer, generateInterviewQuestions } from '../services/interviewCoach.js';
+import { buildCareerRoadmap } from '../services/careerRoadmap.js';
 
 export const profileRouter = Router();
 
@@ -32,9 +33,12 @@ const profileSchema = z.object({
   yearsExperience: z.coerce.number().int().min(0).max(80).optional(),
   availability: z.string().max(200).optional(),
   portfolioUrl: z.string().max(300).optional(),
+  portfolioSlug: z.string().trim().toLowerCase().min(3).max(48).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Use 3–48 lowercase letters, numbers, or single hyphens.').optional(),
+  portfolioVisible: z.boolean().optional(),
   linkedinUrl: z.string().max(300).optional(),
   websiteUrl: z.string().max(300).optional(),
   externalAiConsent: z.boolean().optional(),
+  recruiterDiscoverable: z.boolean().optional(),
   status: z.enum(['DRAFT', 'ACTIVE', 'ARCHIVED']).optional(),
 });
 
@@ -442,6 +446,14 @@ profileRouter.get('/', async (req, res, next) => {
 profileRouter.post('/', async (req, res, next) => {
   try {
     const payload = profileSchema.parse(req.body);
+    if (payload.portfolioSlug) {
+      const existing = await prisma.candidateProfile.findUnique({ where: { portfolioSlug: payload.portfolioSlug }, select: { userId: true } });
+      if (existing && existing.userId !== req.user!.id) throw new ApiError(409, 'That portfolio URL is already in use.', 'PORTFOLIO_SLUG_UNAVAILABLE');
+    }
+    if (payload.portfolioVisible && !payload.portfolioSlug) {
+      const existing = await prisma.candidateProfile.findUnique({ where: { userId: req.user!.id }, select: { portfolioSlug: true } });
+      if (!existing?.portfolioSlug) throw new ApiError(400, 'Choose a portfolio URL before publishing.', 'PORTFOLIO_SLUG_REQUIRED');
+    }
     const { name, ...profilePayload } = payload;
     const profile = await prisma.$transaction(async (tx) => {
       if (name !== undefined) await tx.user.update({ where: { id: req.user!.id }, data: { name } });
@@ -468,6 +480,14 @@ profileRouter.post('/', async (req, res, next) => {
 profileRouter.patch('/', async (req, res, next) => {
   try {
     const payload = profileSchema.partial().parse(req.body);
+    if (payload.portfolioVisible === true && !payload.portfolioSlug) {
+      const existing = await prisma.candidateProfile.findUnique({ where: { userId: req.user!.id }, select: { portfolioSlug: true } });
+      if (!existing?.portfolioSlug) throw new ApiError(400, 'Choose a portfolio URL before publishing.', 'PORTFOLIO_SLUG_REQUIRED');
+    }
+    if (payload.portfolioSlug) {
+      const existing = await prisma.candidateProfile.findUnique({ where: { portfolioSlug: payload.portfolioSlug }, select: { userId: true } });
+      if (existing && existing.userId !== req.user!.id) throw new ApiError(409, 'That portfolio URL is already in use.', 'PORTFOLIO_SLUG_UNAVAILABLE');
+    }
     const { name, ...profilePayload } = payload;
     const profile = await prisma.$transaction(async (tx) => {
       if (name !== undefined) await tx.user.update({ where: { id: req.user!.id }, data: { name } });
@@ -489,6 +509,31 @@ profileRouter.patch('/', async (req, res, next) => {
   } catch (error) {
     next(error);
   }
+});
+
+profileRouter.get('/visibility/analytics', async (req, res, next) => {
+  try {
+    const profile = await prisma.candidateProfile.findUnique({ where: { userId: req.user!.id }, select: { id: true, recruiterDiscoverable: true } });
+    if (!profile) throw new ApiError(404, 'Candidate profile not found', 'PROFILE_NOT_FOUND');
+    const start = new Date();
+    start.setUTCHours(0, 0, 0, 0);
+    start.setUTCDate(start.getUTCDate() - 29);
+    const activity = await prisma.candidateVisibilityActivity.findMany({ where: { profileId: profile.id, activityDate: { gte: start } }, orderBy: { activityDate: 'asc' } });
+    const byDay = new Map(activity.map((item) => [item.activityDate.toISOString().slice(0, 10), { views: item.viewCount, impressions: item.impressionCount }]));
+    const daily = Array.from({ length: 30 }, (_, index) => {
+      const date = new Date(start);
+      date.setUTCDate(date.getUTCDate() + index);
+      const day = date.toISOString().slice(0, 10);
+      const totals = byDay.get(day);
+      return { date: day, views: totals?.views ?? 0, impressions: totals?.impressions ?? 0 };
+    });
+    res.json({ data: {
+      recruiterDiscoverable: profile.recruiterDiscoverable,
+      totalViews30Days: daily.reduce((total, item) => total + item.views, 0),
+      totalImpressions30Days: daily.reduce((total, item) => total + item.impressions, 0),
+      daily,
+    } });
+  } catch (error) { next(error); }
 });
 
 profileRouter.delete('/', async (req, res, next) => {
@@ -906,6 +951,56 @@ profileRouter.get('/jobs/recommendations', async (req, res, next) => {
         (right.job.postedAt?.getTime() ?? 0) - (left.job.postedAt?.getTime() ?? 0))
       .slice(0, 5);
     res.json({ data, method: 'Top five active approved vacancies, ranked by the same explainable profile-to-job heuristic. Applied vacancies are excluded.' });
+  } catch (error) {
+    next(error);
+  }
+});
+
+profileRouter.get('/career-roadmap', async (req, res, next) => {
+  try {
+    const query = z.object({ jobId: z.uuid().optional() }).parse(req.query);
+    const profile = await getOrCreateProfile(req.user!.id);
+    const jobs = await prisma.job.findMany({
+      where: { status: 'ACTIVE', reviewStatus: 'APPROVED' },
+      orderBy: [{ postedAt: 'desc' }, { createdAt: 'desc' }],
+      take: 200,
+      select: {
+        id: true, slug: true, title: true, employerName: true, locationText: true,
+        experienceLevel: true, postedAt: true, descriptionText: true,
+        category: { select: { name: true } },
+      },
+    });
+    const scored = jobs.map((job) => ({ job, match: matchCandidateToJob(profile as never, job) }))
+      .sort((left, right) => right.match.score - left.match.score ||
+        (right.job.postedAt?.getTime() ?? 0) - (left.job.postedAt?.getTime() ?? 0));
+    const targets = scored.slice(0, 10);
+
+    let selected = query.jobId ? scored.find(({ job }) => job.id === query.jobId) : targets[0];
+    if (query.jobId && !selected) {
+      const job = await prisma.job.findFirst({
+        where: { id: query.jobId, status: 'ACTIVE', reviewStatus: 'APPROVED' },
+        select: {
+          id: true, slug: true, title: true, employerName: true, locationText: true,
+          experienceLevel: true, postedAt: true, descriptionText: true,
+          category: { select: { name: true } },
+        },
+      });
+      if (!job) throw new ApiError(404, 'Active approved vacancy not found', 'JOB_NOT_FOUND');
+      selected = { job, match: matchCandidateToJob(profile as never, job) };
+    }
+
+    res.json({ data: {
+      targets: targets.map(({ job, match }) => ({
+        id: job.id, slug: job.slug, title: job.title, employerName: job.employerName,
+        locationText: job.locationText, matchScore: match.score,
+      })),
+      roadmap: selected ? buildCareerRoadmap({
+        currentTitle: profile.currentTitle,
+        yearsExperience: profile.yearsExperience,
+        target: selected.job,
+        match: selected.match,
+      }) : null,
+    } });
   } catch (error) {
     next(error);
   }

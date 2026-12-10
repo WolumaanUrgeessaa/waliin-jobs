@@ -19,7 +19,7 @@ interface AdminUser {
   id:          string;
   name:        string | null;
   email:       string;
-  role:        'ADMIN' | 'EDITOR' | 'CANDIDATE';
+  role:        'ADMIN' | 'EDITOR' | 'CANDIDATE' | 'EMPLOYER';
   isActive:    boolean;
   emailVerificationRequired: boolean;
   emailVerifiedAt: string | null;
@@ -340,7 +340,7 @@ export default function AdminUsersPage() {
                     </div>
                   </td>
                   <td className="px-4 py-3">
-                    <Badge variant={u.role === 'ADMIN' ? 'brand' : 'muted'}>{u.role === 'CANDIDATE' ? 'Candidate' : u.role}</Badge>
+                        <Badge variant={u.role === 'ADMIN' ? 'brand' : 'muted'}>{u.role === 'CANDIDATE' ? 'Candidate' : u.role === 'EMPLOYER' ? 'Employer' : u.role}</Badge>
                   </td>
                   <td className="px-4 py-3">
                     <Badge variant={u.isActive ? 'success' : 'danger'}>
@@ -356,7 +356,7 @@ export default function AdminUsersPage() {
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-1">
                       {/* Staff role editing is not available for candidate accounts. */}
-                      {u.role !== 'CANDIDATE' ? <button
+                      {u.role === 'ADMIN' || u.role === 'EDITOR' ? <button
                         type="button"
                         title="Edit user"
                         onClick={() => setModal({ kind: 'edit', user: u })}

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   LayoutDashboard, Briefcase, Globe, RefreshCw, Tag, BarChart3,
-  MapPin, Send, Users, ClipboardList, ChevronLeft, ChevronRight, X, Mail, Settings, Crown,
+  MapPin, Send, Users, ClipboardList, ChevronLeft, ChevronRight, X, Mail, Settings, Crown, Building2,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -30,6 +30,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/admin/email-deliveries', label: 'Email failures',Icon: Mail,  adminOnly: true },
   { href: '/admin/premium',          label: 'Premium',       Icon: Crown, adminOnly: true },
   { href: '/admin/impact',           label: 'Impact',        Icon: BarChart3, adminOnly: true },
+  { href: '/admin/employers',        label: 'Employers',     Icon: Building2, adminOnly: true },
   { href: '/admin/users',            label: 'Users',         Icon: Users, adminOnly: true },
   { href: '/admin/audit',            label: 'Audit log',     Icon: ClipboardList, adminOnly: true },
   { href: '/admin/settings',         label: 'Settings',      Icon: Settings       },

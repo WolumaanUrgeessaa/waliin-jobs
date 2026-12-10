@@ -12,7 +12,7 @@ COPY package*.json ./
 RUN npm ci
 
 COPY . .
-RUN npm run build
+RUN node_modules/.bin/next build --webpack
 
 FROM node:22-bookworm-slim AS runtime
 WORKDIR /app

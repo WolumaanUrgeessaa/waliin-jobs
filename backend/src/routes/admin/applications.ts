@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { env } from '../../config/env.js';
@@ -6,6 +5,7 @@ import { prisma } from '../../lib/prisma.js';
 import { ApiError } from '../../middleware/errorHandler.js';
 import { writeAuditLog } from '../../utils/audit.js';
 import { canTransitionApplicationStatus } from '../../services/applicationWorkflow.js';
+import { createApplicationInterview, interviewCreateSchema, interviewUpdateSchema, updateApplicationInterview } from '../../services/applicationInterviews.js';
 
 export const adminApplicationsRouter = Router();
 
@@ -24,22 +24,6 @@ const listSchema = z.object({
 const statusSchema = z.object({
   status: z.enum(statusValues),
   explanation: z.string().trim().max(2000).nullish(),
-});
-
-const interviewCreateSchema = z.object({
-  title: z.string().trim().min(1).max(200),
-  type: z.enum(['PHONE', 'VIDEO', 'IN_PERSON', 'PANEL', 'OTHER']).default('OTHER'),
-  startsAt: z.coerce.date(),
-  timezone: z.string().trim().min(1).max(100).default('Africa/Addis_Ababa'),
-  location: z.string().trim().max(500).nullish(),
-  meetingUrl: z.url().max(2000).nullish().refine((value) => !value || ['http:', 'https:'].includes(new URL(value).protocol), 'Meeting URL must use HTTP or HTTPS'),
-  instructions: z.string().max(4000).nullish(),
-});
-
-const interviewUpdateSchema = interviewCreateSchema.partial().extend({
-  status: z.enum(['SCHEDULED', 'CONFIRMED', 'COMPLETED', 'CANCELLED', 'RESCHEDULED']).optional(),
-  feedback: z.string().max(4000).nullish(),
-  outcome: z.string().max(2000).nullish(),
 });
 
 const noteSchema = z.object({ content: z.string().trim().min(1).max(4000) });
@@ -158,35 +142,9 @@ adminApplicationsRouter.post('/:id/interviews', async (req, res, next) => {
   try {
     const applicationId = z.uuid().parse(req.params.id);
     const payload = interviewCreateSchema.parse(req.body);
-    const application = await prisma.jobApplication.findUnique({ where: { id: applicationId }, select: { id: true, status: true, referenceNumber: true, profile: { select: { userId: true } }, job: { select: { title: true } } } });
-    if (!application) throw new ApiError(404, 'Application not found', 'NOT_FOUND');
-    if (['HIRED', 'REJECTED', 'WITHDRAWN'].includes(application.status)) {
-      throw new ApiError(409, 'An interview cannot be scheduled for a closed application', 'INVALID_STATUS_TRANSITION');
-    }
-
-    const interview = await prisma.$transaction(async (tx) => {
-      const created = await tx.interview.create({ data: { ...payload, applicationId, createdByUserId: req.user!.id } });
-      if (application.status !== 'INTERVIEW_SCHEDULED') {
-        await tx.applicationStatusHistory.create({ data: { applicationId, previousStatus: application.status, newStatus: 'INTERVIEW_SCHEDULED', explanation: 'Interview scheduled.' , actorUserId: req.user!.id } });
-        await tx.jobApplication.update({ where: { id: applicationId }, data: { status: 'INTERVIEW_SCHEDULED' } });
-      }
-      await tx.applicationNotificationOutbox.create({
-        data: {
-          recipientUserId: application.profile.userId,
-          applicationId,
-          type: 'INTERVIEW_SCHEDULED',
-          title: 'Interview scheduled',
-          body: `${application.job.title}: ${created.title} is scheduled for ${created.startsAt.toISOString()} (${created.timezone}).`,
-          href: `/career/applications/${applicationId}`,
-          emailStatus: env.EMAIL_ENABLED ? 'PENDING' : 'SKIPPED',
-          emailAvailableAt: env.EMAIL_ENABLED ? new Date() : null,
-          dedupeKey: `interview:${created.id}:scheduled`,
-        },
-      });
-      return created;
-    });
-    await writeAuditLog({ req, action: 'application.interview_scheduled', entityType: 'job_application', entityId: applicationId, safeMetadata: { referenceNumber: application.referenceNumber, interviewId: interview.id } });
-    res.status(201).json({ data: interview });
+    const result = await createApplicationInterview({ applicationId, actorUserId: req.user!.id }, payload);
+    await writeAuditLog({ req, action: 'application.interview_scheduled', entityType: 'job_application', entityId: applicationId, safeMetadata: { referenceNumber: result.referenceNumber, interviewId: result.interview.id } });
+    res.status(201).json({ data: result.interview });
   } catch (error) {
     next(error);
   }
@@ -197,44 +155,9 @@ adminApplicationsRouter.patch('/:id/interviews/:interviewId', async (req, res, n
     const applicationId = z.uuid().parse(req.params.id);
     const interviewId = z.uuid().parse(req.params.interviewId);
     const payload = interviewUpdateSchema.parse(req.body);
-    if (Object.keys(payload).length === 0) throw new ApiError(400, 'Provide at least one interview field to update', 'EMPTY_UPDATE');
-    const existing = await prisma.interview.findFirst({
-      where: { id: interviewId, applicationId },
-      select: {
-        id: true, title: true, type: true, startsAt: true, timezone: true, location: true,
-        meetingUrl: true, instructions: true, status: true, feedback: true, outcome: true,
-        application: { select: { profile: { select: { userId: true } }, job: { select: { title: true } } } },
-      },
-    });
-    if (!existing) throw new ApiError(404, 'Interview not found', 'NOT_FOUND');
-    const editableFields = ['title', 'type', 'startsAt', 'timezone', 'location', 'meetingUrl', 'instructions', 'status', 'feedback', 'outcome'] as const;
-    const changedFields = editableFields.filter((field) => payload[field] !== undefined &&
-      (payload[field] instanceof Date ? payload[field]?.getTime() : payload[field]) !==
-      (existing[field] instanceof Date ? existing[field]?.getTime() : existing[field]));
-    if (changedFields.length === 0) throw new ApiError(409, 'Interview already has these details', 'NO_INTERVIEW_CHANGE');
-    const transition = Object.fromEntries(changedFields.map((field) => [field, [existing[field], payload[field]]]));
-    const transitionHash = createHash('sha256').update(JSON.stringify(transition)).digest('hex');
-    const updated = await prisma.$transaction(async (tx) => {
-      const interview = await tx.interview.update({ where: { id: interviewId }, data: payload });
-      await tx.applicationNotificationOutbox.upsert({
-        where: { dedupeKey: `interview:${interview.id}:updated:${transitionHash}` },
-        update: {},
-        create: {
-          recipientUserId: existing.application.profile.userId,
-          applicationId,
-          type: 'INTERVIEW_UPDATED',
-          title: 'Interview details updated',
-          body: `${existing.application.job.title}: ${interview.title} is scheduled for ${interview.startsAt.toISOString()} (${interview.timezone}).`,
-          href: `/career/applications/${applicationId}`,
-          emailStatus: env.EMAIL_ENABLED ? 'PENDING' : 'SKIPPED',
-          emailAvailableAt: env.EMAIL_ENABLED ? new Date() : null,
-          dedupeKey: `interview:${interview.id}:updated:${transitionHash}`,
-        },
-      });
-      return interview;
-    });
-    await writeAuditLog({ req, action: 'application.interview_updated', entityType: 'job_application', entityId: applicationId, safeMetadata: { interviewId } });
-    res.json({ data: updated });
+    const result = await updateApplicationInterview({ applicationId, interviewId, actorUserId: req.user!.id }, payload);
+    await writeAuditLog({ req, action: 'application.interview_updated', entityType: 'job_application', entityId: applicationId, safeMetadata: { interviewId, referenceNumber: result.referenceNumber } });
+    res.json({ data: result.interview });
   } catch (error) {
     next(error);
   }

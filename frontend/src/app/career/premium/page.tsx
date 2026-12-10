@@ -63,6 +63,7 @@ export default function PremiumCareerHubPage() {
     priority_job_alerts: 'Priority job alerts',
     advanced_career_analytics: 'Advanced career analytics',
     premium_career_resources: 'Premium career resources and templates',
+    featured_candidate_visibility: 'Featured candidate badge and recruiter directory placement',
   };
 
   return (

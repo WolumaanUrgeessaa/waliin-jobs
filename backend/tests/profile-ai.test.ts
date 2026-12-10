@@ -238,6 +238,14 @@ describe('candidate profile management', () => {
     expect(recommendations.body.data.length).toBeLessThanOrEqual(5);
     const recommendationScores = recommendations.body.data.map((item: { match: { score: number } }) => item.match.score);
     expect(recommendationScores).toEqual([...recommendationScores].sort((left: number, right: number) => right - left));
+
+    const roadmap = await agent.get(`/api/v1/profile/career-roadmap?jobId=${jobId}`);
+    expect(roadmap.status).toBe(200);
+    expect(roadmap.body.data.roadmap.target).toMatchObject({ id: jobId, title: 'Backend Engineer' });
+    expect(roadmap.body.data.roadmap.potentialGaps.length).toBeGreaterThan(0);
+    expect(roadmap.body.data.roadmap.trainingRecommendations.length).toBeGreaterThan(0);
+    expect(roadmap.body.data.roadmap.milestones.length).toBeGreaterThan(0);
+    expect(roadmap.body.data.roadmap.methodology).toContain('does not prove a skill deficit');
   });
 
   it('generates a letter linked to an application owned by the candidate', async () => {
@@ -431,6 +439,72 @@ describe('candidate profile management', () => {
       env.AI_FALLBACK_ENABLED = previous.AI_FALLBACK_ENABLED;
       vi.unstubAllGlobals();
     }
+  });
+
+  it('keeps candidate profiles private by default and exposes only opted-in public fields', async () => {
+    const current = await agent.get('/api/v1/profile/');
+    expect(current.status).toBe(200);
+    const originalStatus = current.body.data.status;
+    const originalHeadline = current.body.data.headline;
+    const originalSummary = current.body.data.summary;
+    const profileId = current.body.data.id;
+    try {
+      const privateUpdate = await agent.patch('/api/v1/profile/').set('x-csrf-token', csrfToken).send({ status: 'ACTIVE', recruiterDiscoverable: false, headline: 'Systems Engineer', summary: 'Contact candidate@example.test or call +251 911 123 456.' });
+      expect(privateUpdate.status).toBe(200);
+      const hidden = await request(app).get('/api/v1/candidates');
+      expect(hidden.status).toBe(200);
+      expect(hidden.body.data.some((item: { id: string }) => item.id === profileId)).toBe(false);
+
+      const visibleUpdate = await agent.patch('/api/v1/profile/').set('x-csrf-token', csrfToken).send({ recruiterDiscoverable: true });
+      expect(visibleUpdate.status).toBe(200);
+      const directory = await request(app).get('/api/v1/candidates?q=Systems%20Engineer');
+      expect(directory.status).toBe(200);
+      expect(directory.body.data.some((item: { id: string }) => item.id === profileId)).toBe(true);
+
+      const publicProfile = await request(app).get(`/api/v1/candidates/${profileId}`);
+      expect(publicProfile.status).toBe(200);
+      expect(publicProfile.body.data.summary).toContain('[email hidden]');
+      expect(publicProfile.body.data.summary).toContain('[phone hidden]');
+      expect(publicProfile.body.data).not.toHaveProperty('user');
+      expect(publicProfile.body.data).not.toHaveProperty('cvVersions');
+      expect(publicProfile.body.data).not.toHaveProperty('applications');
+
+      const analytics = await agent.get('/api/v1/profile/visibility/analytics');
+      expect(analytics.status).toBe(200);
+      expect(analytics.body.data.recruiterDiscoverable).toBe(true);
+      expect(analytics.body.data.totalViews30Days).toBeGreaterThanOrEqual(1);
+      expect(analytics.body.data.totalImpressions30Days).toBeGreaterThanOrEqual(1);
+      expect(analytics.body.data.daily.some((item: { impressions: number }) => item.impressions >= 1)).toBe(true);
+    } finally {
+      await agent.patch('/api/v1/profile/').set('x-csrf-token', csrfToken).send({ status: originalStatus, recruiterDiscoverable: false, headline: originalHeadline, summary: originalSummary });
+    }
+  });
+
+  it('publishes a private-by-default shareable portfolio without exposing account records', async () => {
+    const slug = `career-test-${Date.now()}`;
+    const hiddenUpdate = await agent.patch('/api/v1/profile/').set('x-csrf-token', csrfToken).send({
+      portfolioSlug: slug,
+      portfolioVisible: false,
+      recruiterDiscoverable: false,
+      summary: 'Portfolio biography with candidate@example.test.',
+    });
+    expect(hiddenUpdate.status).toBe(200);
+    expect((await request(app).get(`/api/v1/portfolio/${slug}`)).status).toBe(404);
+
+    const published = await agent.patch('/api/v1/profile/').set('x-csrf-token', csrfToken).send({ portfolioVisible: true });
+    expect(published.status).toBe(200);
+    const response = await request(app).get(`/api/v1/portfolio/${slug}`);
+    expect(response.status).toBe(200);
+    expect(response.body.data.summary).toContain('[email hidden]');
+    expect(response.body.data).not.toHaveProperty('user');
+    expect(response.body.data).not.toHaveProperty('email');
+    expect(response.body.data).not.toHaveProperty('cvVersions');
+    expect(response.body.data).not.toHaveProperty('applications');
+    expect(response.body.data).not.toHaveProperty('userId');
+
+    const privateAgain = await agent.patch('/api/v1/profile/').set('x-csrf-token', csrfToken).send({ portfolioVisible: false });
+    expect(privateAgain.status).toBe(200);
+    expect((await request(app).get(`/api/v1/portfolio/${slug}`)).status).toBe(404);
   });
 
   it('rejects AI requests at the configured daily limit before calling a provider', async () => {

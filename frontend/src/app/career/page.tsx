@@ -15,9 +15,12 @@ type CandidateProfile = {
   yearsExperience: number | null;
   availability: string | null;
   portfolioUrl: string | null;
+  portfolioSlug: string | null;
+  portfolioVisible: boolean;
   linkedinUrl: string | null;
   websiteUrl: string | null;
   externalAiConsent: boolean;
+  recruiterDiscoverable: boolean;
   completeness: number;
   missingInformation?: string[];
   user?: { name: string | null; email: string };
@@ -41,7 +44,7 @@ type CvAtsAnalysis = { jobTitle: string; score: number; matchedTerms: string[]; 
 
 const emptyProfile: CandidateProfile = {
   headline: '', summary: '', currentTitle: '', location: '', yearsExperience: null, availability: '',
-  portfolioUrl: '', linkedinUrl: '', websiteUrl: '', externalAiConsent: false, completeness: 0,
+  portfolioUrl: '', portfolioSlug: '', portfolioVisible: false, linkedinUrl: '', websiteUrl: '', externalAiConsent: false, recruiterDiscoverable: false, completeness: 0,
   careerInterests: [], workExperiences: [], educations: [], skills: [], certifications: [], projects: [], achievements: [], languages: [],
 };
 
@@ -147,6 +150,17 @@ function CareerWorkspaceContent() {
     setProfile((current) => ({ ...current, [field]: value }));
   }
 
+  async function copyPortfolioLink() {
+    if (!profile.portfolioSlug) return;
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/portfolio/${profile.portfolioSlug}`);
+      setMessage('Portfolio link copied.');
+      setError('');
+    } catch {
+      setError('Could not copy the link. You can select and copy it from the preview.');
+    }
+  }
+
   async function saveProfile(event: React.FormEvent) {
     event.preventDefault();
     setSaving(true);
@@ -160,9 +174,12 @@ function CareerWorkspaceContent() {
         yearsExperience: profile.yearsExperience,
         availability: profile.availability,
         portfolioUrl: profile.portfolioUrl,
+        portfolioSlug: profile.portfolioSlug || undefined,
+        portfolioVisible: profile.portfolioVisible,
         linkedinUrl: profile.linkedinUrl,
         websiteUrl: profile.websiteUrl,
         externalAiConsent: profile.externalAiConsent,
+        recruiterDiscoverable: profile.recruiterDiscoverable,
         name: profile.user?.name ?? undefined,
       });
       setProfile((current) => ({ ...current, ...data }));
@@ -417,6 +434,10 @@ function CareerWorkspaceContent() {
     }
   }
 
+  const portfolioShareUrl = profile.portfolioSlug
+    ? `${typeof window === 'undefined' ? 'http://localhost:3000' : window.location.origin}/portfolio/${profile.portfolioSlug}`
+    : '';
+
   if (loading) return <div className="mx-auto max-w-5xl px-4 py-10 text-sm text-muted">Loading career workspace…</div>;
 
   return (
@@ -435,9 +456,11 @@ function CareerWorkspaceContent() {
       </header>
 
       <nav aria-label="Career workspace sections" className="sticky top-0 z-10 mt-4 flex gap-2 overflow-x-auto border-b border-line bg-white py-2 text-sm">
-        {[['profile', 'Profile'], ['interests', 'Career interests'], ['cv-builder', 'CV builder'], ['application-letters', 'Application letters'], ['job-matching', 'Job matching']].map(([id, label]) => <a key={id} href={`#${id}`} className="shrink-0 rounded px-3 py-2 font-semibold text-brand hover:bg-surface">{label}</a>)}
+        {[['profile', 'Profile'], ['portfolio', 'Portfolio'], ['interests', 'Career interests'], ['cv-builder', 'CV builder'], ['application-letters', 'Application letters'], ['job-matching', 'Job matching']].map(([id, label]) => <a key={id} href={`#${id}`} className="shrink-0 rounded px-3 py-2 font-semibold text-brand hover:bg-surface">{label}</a>)}
         <Link href="/career/premium" className="shrink-0 rounded px-3 py-2 font-semibold text-brand hover:bg-surface">Premium career hub</Link>
         <Link href="/career/interview-coach" className="shrink-0 rounded px-3 py-2 font-semibold text-brand hover:bg-surface">AI Interview Coach</Link>
+        <Link href="/career/visibility" className="shrink-0 rounded px-3 py-2 font-semibold text-brand hover:bg-surface">Profile visibility</Link>
+        <Link href="/career/roadmap" className="shrink-0 rounded px-3 py-2 font-semibold text-brand hover:bg-surface">Skill gap & career roadmap</Link>
         <Link href="/career/outcomes" className="shrink-0 rounded px-3 py-2 font-semibold text-brand hover:bg-surface">Employment outcomes</Link>
       </nav>
 
@@ -465,6 +488,19 @@ function CareerWorkspaceContent() {
             <Field label="Website URL" type="url" value={profile.websiteUrl ?? ''} onChange={(value) => update('websiteUrl', value)} />
             <label className="sm:col-span-2 text-sm font-medium text-ink">Professional summary<textarea value={profile.summary ?? ''} onChange={(event) => update('summary', event.target.value)} rows={4} maxLength={2000} className="mt-1 w-full rounded-md border border-line px-3 py-2 text-sm" /></label>
           </div>
+          <section aria-labelledby="visibility-heading" className="mt-5 rounded-xl border border-line bg-surface p-4">
+            <h3 id="visibility-heading" className="font-semibold text-ink">Recruiter visibility</h3>
+            <p className="mt-1 text-xs text-muted">Your profile is private by default. If you opt in, recruiters can find your active profile and see your professional summary, skills, selected career interests, work history, education, certifications, projects, location, and portfolio link. Your email, phone, CVs, application history, and AI data stay private. You can turn discovery off at any time.</p>
+            <label className="mt-3 flex items-start gap-2 text-sm text-ink"><input type="checkbox" checked={profile.recruiterDiscoverable} onChange={(event) => update('recruiterDiscoverable', event.target.checked)} className="mt-1" /><span>Include my active profile in the opt-in recruiter directory</span></label>
+            <div className="mt-3 flex flex-wrap gap-4 text-sm font-semibold"><Link href="/career/visibility" className="text-brand hover:underline">View visibility analytics</Link><Link href="/candidates" className="text-brand hover:underline">Browse opt-in candidate directory</Link></div>
+          </section>
+          <section id="portfolio" aria-labelledby="portfolio-heading" className="mt-5 rounded-xl border border-line bg-surface p-4">
+            <h3 id="portfolio-heading" className="font-semibold text-ink">Shareable professional portfolio</h3>
+            <p className="mt-1 text-xs text-muted">Publish a public page with your biography, work history, skills, work samples, education, certifications, achievements, and languages. It is private until you turn it on, separately from recruiter directory discovery. Contact details, CVs, applications, and AI activity are never shown.</p>
+            <label className="mt-3 block text-xs font-medium text-muted">Portfolio URL slug<div className="mt-1 flex items-center rounded-md border border-line bg-bg px-3 text-sm text-muted"><span className="shrink-0">{typeof window === 'undefined' ? 'waliinjobs.com' : window.location.host}/portfolio/</span><input aria-label="Portfolio URL slug" maxLength={48} pattern="[a-z0-9]+(-[a-z0-9]+)*" value={profile.portfolioSlug ?? ''} onChange={(event) => update('portfolioSlug', event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))} placeholder="your-name" className="min-w-0 flex-1 bg-transparent py-2 text-ink outline-none" /></div></label>
+            <label className="mt-3 flex items-start gap-2 text-sm text-ink"><input type="checkbox" checked={profile.portfolioVisible} onChange={(event) => update('portfolioVisible', event.target.checked)} className="mt-1" /><span>Publish my portfolio so anyone with the link can view it</span></label>
+            {profile.portfolioSlug ? <div className="mt-3 flex flex-wrap items-center gap-3 text-sm"><a href={`/portfolio/${encodeURIComponent(profile.portfolioSlug)}`} target="_blank" rel="noopener noreferrer" className="break-all font-semibold text-brand hover:underline">{portfolioShareUrl}</a><button type="button" onClick={() => void copyPortfolioLink()} className="rounded-md border border-line px-3 py-1.5 font-semibold text-brand">Copy link</button></div> : null}
+          </section>
           <label className="mt-4 flex items-start gap-2 text-sm text-muted"><input type="checkbox" checked={profile.externalAiConsent} onChange={(event) => update('externalAiConsent', event.target.checked)} className="mt-1" /><span>Allow necessary profile details, excluding contact identifiers, to be processed by the configured external AI provider when I request AI assistance.</span></label>
           <button disabled={saving} className="mt-4 rounded-md bg-brand px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving ? 'Saving…' : 'Save profile'}</button>
         </section>

@@ -1,0 +1,17 @@
+﻿=== Docker Windows service ===
+Name=com.docker.service Status=Stopped
+=== Container waliin-jobs-postgres ===
+inspect exit=0
+status=running running=true started=2026-12-10T07:58:38.589567152Z exit=0 error=
+port mapping exit=0
+0.0.0.0:5433
+[::]:5433
+=== Container waliin-jobs-redis ===
+inspect exit=0
+status=running running=true started=2026-12-10T07:58:38.782431174Z exit=0 error=
+port mapping exit=0
+0.0.0.0:6379
+[::]:6379
+=== Host TCP reachability ===
+PORT_5433_REACHABLE=True
+PORT_6379_REACHABLE=True

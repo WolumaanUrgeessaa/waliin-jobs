@@ -13,6 +13,10 @@ import { notificationsRouter } from './notifications.js';
 import { premiumRouter } from './premium.js';
 import { employmentOutcomesRouter } from './employmentOutcomes.js';
 import { careerAnalyticsRouter } from './careerAnalytics.js';
+import { publicCandidatesRouter } from './public/candidates.js';
+import { publicPortfolioRouter } from './public/portfolio.js';
+import { employerAuthRouter } from './employerAuth.js';
+import { employerRouter } from './employer.js';
 
 export const apiRouter = Router();
 
@@ -21,9 +25,13 @@ apiRouter.get('/', (_req, res) => {
 });
 
 apiRouter.use('/jobs', publicJobsRouter);
+apiRouter.use('/candidates', publicCandidatesRouter);
+apiRouter.use('/portfolio', publicPortfolioRouter);
 apiRouter.use(publicTaxonomyRouter);
 apiRouter.use(publicMiscRouter);
 apiRouter.use('/auth', oauthRouter);
+apiRouter.use('/employer/auth', employerAuthRouter);
+apiRouter.use('/employer', requireAuth, requireRole('EMPLOYER'), requireCsrf, employerRouter);
 apiRouter.use('/profile', requireAuth, requireRole('CANDIDATE'), requireCsrf, profileRouter);
 apiRouter.use('/applications', requireAuth, requireRole('CANDIDATE'), requireCsrf, applicationsRouter);
 apiRouter.use('/notifications', requireAuth, requireRole('CANDIDATE'), requireCsrf, notificationsRouter);

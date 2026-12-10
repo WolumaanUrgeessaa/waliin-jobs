@@ -14,6 +14,7 @@ import { adminSettingsRouter } from './settings.js';
 import { adminPremiumRouter } from './premium.js';
 import { adminEmploymentOutcomesRouter } from './employmentOutcomes.js';
 import { adminImpactRouter } from './impact.js';
+import { adminEmployersRouter } from './employers.js';
 
 export const adminRouter = Router();
 
@@ -33,3 +34,4 @@ adminRouter.use('/settings', adminSettingsRouter);
 adminRouter.use('/premium', requireRole('ADMIN'), adminPremiumRouter);
 adminRouter.use('/employment-outcomes', requireRole('ADMIN'), adminEmploymentOutcomesRouter);
 adminRouter.use('/impact', requireRole('ADMIN'), adminImpactRouter);
+adminRouter.use('/employers', requireRole('ADMIN'), adminEmployersRouter);
