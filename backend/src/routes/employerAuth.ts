@@ -199,7 +199,7 @@ employerAuthRouter.post('/invitations/accept', invitationLimiter, async (req, re
           user: { id: user.id, email: user.email, name: user.name, role: 'EMPLOYER' as const, photoUrl: user.photoUrl },
           organization: { id: invitation.organization.id, name: invitation.organization.name },
         };
-      }, { isolationLevel: 'Serializable' });
+      }, { isolationLevel: 'Serializable', timeout: 15_000 });
     } catch (err) {
       const code = (err as { code?: string } | null)?.code;
       if (code === 'P2002' || code === 'P2034') {

@@ -36,6 +36,13 @@ type EmployerInterview = {
   createdAt: string;
   updatedAt: string;
 };
+type EmployerApplicationNote = {
+  id: string;
+  content: string;
+  createdAt: string;
+  updatedAt: string;
+  author: { id: string; name: string | null };
+};
 type EmployerApplication = {
   id: string;
   referenceNumber: string;
@@ -73,6 +80,7 @@ type EmployerApplicationDetail = EmployerApplication & {
     actor: { name: string | null } | null;
   }>;
   interviews: EmployerInterview[];
+  notes: EmployerApplicationNote[];
 };
 type ApplicationListResponse = {
   data: EmployerApplication[];
@@ -132,6 +140,8 @@ export default function EmployerApplicationsPage() {
   const [explanation, setExplanation] = useState('');
   const [savingInterview, setSavingInterview] = useState(false);
   const [cancellingInterviewId, setCancellingInterviewId] = useState('');
+  const [noteDraft, setNoteDraft] = useState('');
+  const [savingNote, setSavingNote] = useState(false);
   const [newInterviewDraft, setNewInterviewDraft] = useState({
     title: '',
     type: 'VIDEO',
@@ -201,6 +211,7 @@ export default function EmployerApplicationsPage() {
     setSelectedId(applicationId);
     setDetail(null);
     setTargetStatus('');
+    setNoteDraft('');
     setLoadingDetail(true);
     setError('');
     try {
@@ -255,6 +266,28 @@ export default function EmployerApplicationsPage() {
     setSuccess(message);
     setListRefreshToken((current) => current + 1);
     await openApplication(applicationId);
+  }
+
+  async function addApplicationNote(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!detail || !noteDraft.trim()) return;
+    const applicationId = detail.id;
+    setSavingNote(true);
+    setError('');
+    setSuccess('');
+    try {
+      await employerApi.post<{ data: EmployerApplicationNote }>(
+        `/api/v1/employer/organizations/${organizationId}/applications/${applicationId}/notes`,
+        { content: noteDraft.trim() },
+      );
+      setNoteDraft('');
+      await openApplication(applicationId);
+      setSuccess('Internal note added for your hiring team.');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Unable to add this hiring team note.');
+    } finally {
+      setSavingNote(false);
+    }
   }
 
   async function scheduleInterview(event: FormEvent<HTMLFormElement>) {
@@ -442,6 +475,23 @@ export default function EmployerApplicationsPage() {
                   <label className="block text-xs font-medium text-muted">Instructions<textarea maxLength={4000} rows={2} value={newInterviewDraft.instructions} onChange={(event) => setNewInterviewDraft((current) => ({ ...current, instructions: event.target.value }))} className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-ink" /></label>
                   <Button type="submit" size="sm" loading={savingInterview}>Schedule interview</Button>
                 </form> : <p className="mt-3 text-sm text-muted">Interviews cannot be scheduled at this application stage.</p>}
+              </section>
+
+              <section className="rounded-xl border border-line bg-surface p-4">
+                <h4 className="font-semibold text-ink">Hiring team notes</h4>
+                <p className="mt-1 text-xs text-muted">Shared with active members of this organization only; candidates cannot see these notes.</p>
+                {detail.notes.length ? <ul className="mt-3 space-y-3">{detail.notes.map((note) => (
+                  <li key={note.id} className="rounded-lg border border-line bg-bg p-3">
+                    <p className="whitespace-pre-wrap break-words text-sm text-ink">{note.content}</p>
+                    <p className="mt-2 text-xs text-muted">{note.author.name || 'Hiring team member'} · {formatDate(note.createdAt)}</p>
+                  </li>
+                ))}</ul> : <p className="mt-3 text-sm text-muted">No internal notes yet.</p>}
+                <form onSubmit={(event) => void addApplicationNote(event)} className="mt-4 space-y-3 border-t border-line pt-4">
+                  <label className="block text-sm font-medium text-ink">Add a note for your hiring team
+                    <textarea required maxLength={4000} rows={3} value={noteDraft} onChange={(event) => setNoteDraft(event.target.value)} className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm" />
+                  </label>
+                  <Button type="submit" size="sm" loading={savingNote} disabled={!noteDraft.trim()}>Add internal note</Button>
+                </form>
               </section>
 
               <section>

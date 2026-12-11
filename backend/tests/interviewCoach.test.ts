@@ -27,7 +27,7 @@ describe('AI interview coaching', () => {
     expect(result.ok).toBe(true);
     if (result.ok) expect(result.data.questions[0]).toMatchObject({ type: 'behavioral', answerStructure: expect.any(Array), sampleAnswerOutline: expect.any(Array) });
     expect(askCareerAssistant).toHaveBeenCalledWith(expect.objectContaining({ operation: 'generateInterviewQuestions', jsonMode: true }));
-    expect(askCareerAssistant.mock.calls[0][0].prompt).toContain('Platform Engineer');
+    expect(askCareerAssistant.mock.calls[0]?.[0]?.prompt).toContain('Platform Engineer');
   });
 
   it('rejects malformed AI question output instead of returning incomplete questions', async () => {
@@ -49,6 +49,6 @@ describe('AI interview coaching', () => {
     });
     expect(result.ok).toBe(true);
     if (result.ok) expect(result.data).toEqual(feedback);
-    expect(askCareerAssistant.mock.calls[0][0].prompt).toContain('not present the score as an employment prediction');
+    expect(askCareerAssistant.mock.calls[0]?.[0]?.prompt).toContain('not present the score as an employment prediction');
   });
 });

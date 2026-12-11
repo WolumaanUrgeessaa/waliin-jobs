@@ -1,0 +1,12 @@
+{"version":10,"type":"context-options","origin":"library","browserName":"chromium","playwrightVersion":"1.65.1","options":{"baseURL":"http://127.0.0.1:43118","viewport":{"width":1280,"height":720},"isMobile":false},"platform":"win32","wallTime":1796987609399,"monotonicTime":160962.473,"sdkLanguage":"javascript","testIdAttributeName":"data-testid","title":"employer-application-pipeline.spec.ts:375 › employer applicant pipeline and interview management UI › reschedules an existing interview, preserves its time zone and updates its rendered status/time"}
+{"type":"before","callId":"mrtm@47","startTime":161621.839,"class":"BrowserContext","method":"newPage","params":{}}
+{"type":"event","time":162509.039,"class":"BrowserContext","method":"page","params":{"pageId":"page@c22a0d5d314fcf4c26aa70ab33c270a8"}}
+{"type":"after","callId":"mrtm@47","endTime":162509.174,"result":{"page":"<Page>"}}
+{"type":"before","callId":"mrtm@49","startTime":162514.443,"title":"Route requests","class":"Page","method":"setNetworkInterceptionPatterns","params":{"patterns":[{"glob":"https://api.resend.com/**"}]}}
+{"type":"after","callId":"mrtm@49","endTime":162517.875}
+{"type":"before","callId":"mrtm@51","startTime":162519.797,"title":"Route requests","class":"Page","method":"setNetworkInterceptionPatterns","params":{"patterns":[{"glob":"**/api/v1/**"},{"glob":"https://api.resend.com/**"}]}}
+{"type":"after","callId":"mrtm@51","endTime":162519.958}
+{"type":"before","callId":"mrtm@53","startTime":162522.249,"class":"Frame","method":"goto","params":{"url":"/employer/organizations/123e4567-e89b-12d3-a456-426614174000/applications","waitUntil":"domcontentloaded"}}
+{"type":"frame-snapshot","snapshot":{"callId":"mrtm@53","phase":"before","pageId":"page@c22a0d5d314fcf4c26aa70ab33c270a8","frameId":"frame@9eeaf574026c42e8a4e12619e650dd78","frameUrl":"about:blank","html":["HTML",{},["HEAD",{},["BASE",{"href":"about:blank"}]],["BODY"]],"viewport":{"width":1280,"height":720},"timestamp":162525.255,"wallTime":1796987610962,"collectionTime":0.8000000007450581,"resourceOverrides":[],"isMainFrame":true}}
+{"type":"log","callId":"mrtm@53","time":162526.907,"message":"navigating to \"http://127.0.0.1:43118/employer/organizations/123e4567-e89b-12d3-a456-426614174000/applications\", waiting until \"domcontentloaded\""}
+{"type":"screencast-frame","pageId":"page@c22a0d5d314fcf4c26aa70ab33c270a8","file":"screencast/page@c22a0d5d314fcf4c26aa70ab33c270a8-1796987611039.jpeg","width":1280,"height":720,"timestamp":162601.524,"frameSwapWallTime":1796987610947.7798}

@@ -32,6 +32,14 @@ type InterviewFixture = {
   updatedAt: string;
 };
 
+type EmployerApplicationNoteFixture = {
+  id: string;
+  content: string;
+  createdAt: string;
+  updatedAt: string;
+  author: { id: string; name: string };
+};
+
 type ApplicationFixture = {
   id: string;
   referenceNumber: string;
@@ -64,11 +72,13 @@ type ApplicationFixture = {
   documents: Array<{ id: string; documentType: string; snapshot: unknown; createdAt: string }>;
   statusHistory: StatusHistoryEntry[];
   interviews: InterviewFixture[];
+  notes: EmployerApplicationNoteFixture[];
 };
 
 type MockState = {
   application: ApplicationFixture;
   statusUpdates: Array<Record<string, unknown>>;
+  noteCreates: Array<Record<string, unknown>>;
   interviewCreates: Array<Record<string, unknown>>;
   interviewUpdates: Array<Record<string, unknown>>;
   externalEmailRequests: number;
@@ -135,6 +145,7 @@ function createApplication(status: 'SUBMITTED' | 'INTERVIEW_SCHEDULED'): Applica
       createdAt: testApplicationTime,
       updatedAt: testApplicationTime,
     }] : [],
+    notes: [],
   };
 }
 
@@ -185,6 +196,7 @@ async function installEmployerApiMocks(
   const state: MockState = {
     application: createApplication(initialStatus),
     statusUpdates: [],
+    noteCreates: [],
     interviewCreates: [],
     interviewUpdates: [],
     externalEmailRequests: 0,
@@ -235,6 +247,23 @@ async function installEmployerApiMocks(
     }
     if (request.method() === 'GET' && path === `/api/v1/employer/organizations/${organizationId}/applications/${applicationId}`) {
       await fulfillJson(route, 200, { data: state.application });
+      return;
+    }
+
+    const noteCollectionPath = `/api/v1/employer/organizations/${organizationId}/applications/${applicationId}/notes`;
+    if (request.method() === 'POST' && path === noteCollectionPath) {
+      const body = request.postDataJSON() as Record<string, unknown>;
+      state.noteCreates.push(body);
+      const createdAt = new Date().toISOString();
+      const note: EmployerApplicationNoteFixture = {
+        id: '123e4567-e89b-12d3-a456-426614174009',
+        content: String(body.content),
+        createdAt,
+        updatedAt: createdAt,
+        author: { id: '123e4567-e89b-12d3-a456-426614174010', name: 'E2E Recruiter' },
+      };
+      state.application.notes.unshift(note);
+      await fulfillJson(route, 201, { data: note });
       return;
     }
 
@@ -316,9 +345,27 @@ async function installEmployerApiMocks(
 }
 
 test.describe('employer applicant pipeline and interview management UI', () => {
+  test('adds an internal note visible to the hiring team in the application review', async ({ page }) => {
+    const mock = await installEmployerApiMocks(page, 'SUBMITTED');
+    const noteText = 'Discuss portfolio evidence with the panel.';
+
+    await page.goto(`/employer/organizations/${organizationId}/applications`, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: /Mekdes Tadesse/ }).click();
+    await expect(page.getByRole('heading', { name: 'Hiring team notes' })).toBeVisible();
+    await expect(page.getByText('Shared with active members of this organization only; candidates cannot see these notes.')).toBeVisible();
+    await page.getByLabel('Add a note for your hiring team').fill(noteText);
+    await page.getByRole('button', { name: 'Add internal note' }).click();
+
+    await expect(page.getByText('Internal note added for your hiring team.')).toBeVisible();
+    await expect(page.getByText(noteText, { exact: true })).toBeVisible();
+    await expect(page.getByText('E2E Recruiter')).toBeVisible();
+    expect(mock.noteCreates).toEqual([{ content: noteText }]);
+    expect(mock.externalEmailRequests).toBe(0);
+    expect(mock.unexpectedApiRequests).toEqual([]);
+  });
+
   test('reviews a direct application and advances it through a permitted pipeline status', async ({ page }) => {
     const mock = await installEmployerApiMocks(page, 'SUBMITTED');
-
     await page.goto(`/employer/organizations/${organizationId}/applications`, { waitUntil: 'domcontentloaded' });
     await expect(page.getByRole('heading', { name: 'Applicant pipeline' })).toBeVisible();
     await expect(page.getByText('Waliin E2E Organization · Direct applications to your organization’s vacancies.')).toBeVisible();
@@ -332,9 +379,9 @@ test.describe('employer applicant pipeline and interview management UI', () => {
     await page.getByLabel('Optional note for the status history').fill('Advance after initial review.');
     await page.getByRole('button', { name: 'Save status' }).click();
 
-    await expect(page.getByRole('status')).toContainText('Application status updated.');
+    await expect(page.getByText('Application status updated.')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Status history' })).toBeVisible();
-    await expect(page.getByText('Shortlisted').first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Status history' }).locator('xpath=following-sibling::ol').getByText('Shortlisted', { exact: true })).toBeVisible();
     expect(mock.statusUpdates).toEqual([{ status: 'SHORTLISTED', explanation: 'Advance after initial review.' }]);
     expect(mock.externalEmailRequests).toBe(0);
     expect(mock.unexpectedApiRequests).toEqual([]);
@@ -346,15 +393,16 @@ test.describe('employer applicant pipeline and interview management UI', () => {
     await page.goto(`/employer/organizations/${organizationId}/applications`, { waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: /Mekdes Tadesse/ }).click();
     await expect(page.getByRole('heading', { name: 'Schedule an interview' })).toBeVisible();
-    await page.getByLabel('Title', { exact: true }).fill('Technical interview');
-    await page.getByLabel('Type', { exact: true }).selectOption('VIDEO');
-    await page.getByLabel(/Date and time/).fill('2026-12-20T10:30');
-    await page.getByLabel('Location', { exact: true }).fill('Online');
-    await page.getByLabel('Meeting URL', { exact: true }).fill('https://meet.example.test/technical');
-    await page.getByLabel('Instructions').fill('Bring one data project example.');
-    await page.getByRole('button', { name: 'Schedule interview' }).click();
+    const scheduleForm = page.getByRole('heading', { name: 'Schedule an interview' }).locator('xpath=..');
+    await scheduleForm.getByLabel('Title', { exact: true }).fill('Technical interview');
+    await scheduleForm.getByRole('combobox').first().selectOption('VIDEO');
+    await scheduleForm.getByLabel(/Date and time/).fill('2026-12-20T10:30');
+    await scheduleForm.getByLabel('Location', { exact: true }).fill('Online');
+    await scheduleForm.getByLabel('Meeting URL', { exact: true }).fill('https://meet.example.test/technical');
+    await scheduleForm.getByLabel('Instructions').fill('Bring one data project example.');
+    await scheduleForm.getByRole('button', { name: 'Schedule interview' }).click();
 
-    await expect(page.getByRole('status')).toContainText('Interview scheduled; candidate notification recorded.');
+    await expect(page.getByText('Interview scheduled; candidate notification recorded.')).toBeVisible();
     const interviewCard = page.locator('li').filter({ hasText: 'Technical interview' });
     await expect(interviewCard).toContainText('10:30');
     await expect(interviewCard).toContainText('Africa/Addis_Ababa');
@@ -382,9 +430,9 @@ test.describe('employer applicant pipeline and interview management UI', () => {
     await editor.getByLabel(/Date and time/).fill('2026-12-21T11:00');
     await editor.getByRole('button', { name: 'Save interview changes' }).click();
 
-    await expect(page.getByRole('status')).toContainText('Interview details updated; candidate notification recorded.');
+    await expect(page.getByText('Interview details updated; candidate notification recorded.')).toBeVisible();
     const interviewCard = page.locator('li').filter({ hasText: 'First-round interview' });
-    await expect(interviewCard.getByText('Rescheduled')).toBeVisible();
+    await expect(interviewCard.locator('span').filter({ hasText: /^Rescheduled$/ })).toBeVisible();
     const expectedLocalTime = await page.evaluate(() => new Intl.DateTimeFormat(undefined, {
       dateStyle: 'medium',
       timeStyle: 'short',

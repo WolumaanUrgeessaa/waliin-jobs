@@ -57,6 +57,7 @@ const employerApplicationStatusSchema = z.object({
   status: z.enum(employerStatusTargetValues),
   explanation: z.string().trim().max(2000).nullish(),
 });
+const employerApplicationNoteSchema = z.object({ content: z.string().trim().min(1).max(4000) });
 
 const employerJobSummary = {
   id: true,
@@ -365,10 +366,55 @@ employerRouter.get('/organizations/:organizationId/applications/:applicationId',
           },
           orderBy: { startsAt: 'asc' },
         },
+        notes: {
+          where: { isPrivate: false },
+          select: { id: true, content: true, createdAt: true, updatedAt: true, author: { select: { id: true, name: true } } },
+          orderBy: { createdAt: 'desc' },
+        },
       },
     });
     if (!application) throw new ApiError(404, 'Application not found', 'APPLICATION_NOT_FOUND');
     res.json({ data: withAllowedNextStatuses({ ...application, interviews: application.interviews.map(employerInterviewView) }) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+employerRouter.post('/organizations/:organizationId/applications/:applicationId/notes', async (req, res, next) => {
+  try {
+    const organizationId = organizationIdParam(req.params.organizationId);
+    const applicationId = z.uuid().parse(req.params.applicationId);
+    const payload = employerApplicationNoteSchema.parse(req.body);
+    const result = await prisma.$transaction(async (tx) => {
+      const membership = await tx.employerMembership.findFirst({
+        where: { organizationId, userId: req.user!.id, status: 'ACTIVE', organization: { status: 'ACTIVE' } },
+        select: { id: true },
+      });
+      if (!membership) throw new ApiError(404, 'Employer workspace not found', 'ORGANIZATION_NOT_FOUND');
+      const application = await tx.jobApplication.findFirst({
+        where: {
+          id: applicationId,
+          applicationType: 'DIRECT',
+          status: { not: 'DRAFT' },
+          job: { is: { employerOrganizationId: organizationId } },
+        },
+        select: { id: true, referenceNumber: true },
+      });
+      if (!application) throw new ApiError(404, 'Application not found', 'APPLICATION_NOT_FOUND');
+      const note = await tx.applicationNote.create({
+        data: { applicationId, authorUserId: req.user!.id, content: payload.content, isPrivate: false },
+        select: { id: true, content: true, createdAt: true, updatedAt: true, author: { select: { id: true, name: true } } },
+      });
+      return { application, note };
+    }, { isolationLevel: 'Serializable', timeout: 15_000 });
+    await writeAuditLog({
+      req,
+      action: 'employer.application_note_added',
+      entityType: 'job_application',
+      entityId: applicationId,
+      safeMetadata: { organizationId, referenceNumber: result.application.referenceNumber, noteId: result.note.id, contentLength: payload.content.length },
+    });
+    res.status(201).json({ data: result.note });
   } catch (err) {
     next(err);
   }

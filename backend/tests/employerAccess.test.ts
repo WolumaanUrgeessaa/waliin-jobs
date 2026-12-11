@@ -209,6 +209,9 @@ describe('employer organization onboarding and tenant access', () => {
       },
       select: { id: true },
     });
+    await prisma.applicationNote.create({
+      data: { applicationId: directApplication.id, authorUserId: candidate.id, content: 'Candidate-private note; never expose to the employer.', isPrivate: true },
+    });
 
     const submittedJob = await prisma.job.findUnique({ where: { id: submittedJobId }, select: { sourceId: true } });
     if (!submittedJob) throw new Error('Employer job fixture was not found');
@@ -261,6 +264,31 @@ describe('employer organization onboarding and tenant access', () => {
     expect(applicationDetail.status).toBe(200);
     expect(applicationDetail.body.data.profile.user.email).toBe(`${testPrefix}-candidate@test.local`);
     expect(applicationDetail.body.data.documents[0].snapshot.name).toBe('Pipeline CV');
+    expect(applicationDetail.body.data.notes).toEqual([]);
+    const invalidNote = await employerAgent
+      .post(`/api/v1/employer/organizations/${organizationId}/applications/${directApplication.id}/notes`)
+      .set('x-csrf-token', employerCsrf)
+      .send({ content: '   ' });
+    expect(invalidNote.status).toBe(400);
+    const crossTenantNote = await employerAgent
+      .post(`/api/v1/employer/organizations/${otherOrganizationId}/applications/${directApplication.id}/notes`)
+      .set('x-csrf-token', employerCsrf)
+      .send({ content: 'This note must not cross organization boundaries.' });
+    expect(crossTenantNote.status).toBe(404);
+    const createdNote = await employerAgent
+      .post(`/api/v1/employer/organizations/${organizationId}/applications/${directApplication.id}/notes`)
+      .set('x-csrf-token', employerCsrf)
+      .send({ content: 'Discussed portfolio relevance with the hiring team.' });
+    expect(createdNote.status).toBe(201);
+    expect(createdNote.body.data).toMatchObject({
+      content: 'Discussed portfolio relevance with the hiring team.',
+      author: { id: employerUserId, name: 'Invited Employer Owner' },
+    });
+    const detailWithNotes = await employerAgent.get(`/api/v1/employer/organizations/${organizationId}/applications/${directApplication.id}`);
+    expect(detailWithNotes.status).toBe(200);
+    expect(detailWithNotes.body.data.notes).toHaveLength(1);
+    expect(detailWithNotes.body.data.notes[0].id).toBe(createdNote.body.data.id);
+    expect(detailWithNotes.body.data.notes[0].content).not.toContain('Candidate-private');
     const hiddenExternal = await employerAgent.get(`/api/v1/employer/organizations/${organizationId}/applications/${externalApplication.id}`);
     expect(hiddenExternal.status).toBe(404);
     const crossTenantPipeline = await employerAgent.get(`/api/v1/employer/organizations/${otherOrganizationId}/applications`);
