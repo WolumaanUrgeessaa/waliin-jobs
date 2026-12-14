@@ -168,6 +168,54 @@ export default async function HomePage() {
           </div>
         </div>
       </section>
+
+      {/* Employer + career hub CTAs */}
+      <section className="border-t border-line bg-surface">
+        <div className="mx-auto grid max-w-6xl gap-6 px-4 py-12 sm:grid-cols-2">
+          <div className="rounded-2xl border border-line bg-bg p-6">
+            <p className="text-xs font-bold uppercase tracking-wide text-brand">For employers</p>
+            <h2 className="mt-2 text-xl font-bold text-ink">Reach candidates directly</h2>
+            <p className="mt-2 text-sm text-muted">
+              Post vacancies, manage your applicant pipeline, schedule interviews, and track outcomes — all in one place.
+            </p>
+            <div className="mt-5 flex flex-wrap gap-3">
+              <Link
+                href="/employer/login"
+                className="inline-flex rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark"
+              >
+                Sign in to employer portal
+              </Link>
+              <Link
+                href="/candidates"
+                className="inline-flex rounded-lg border border-line px-4 py-2 text-sm font-semibold text-ink hover:bg-surface"
+              >
+                Browse opt-in talent →
+              </Link>
+            </div>
+          </div>
+          <div className="rounded-2xl border border-line bg-bg p-6">
+            <p className="text-xs font-bold uppercase tracking-wide text-brand">For job seekers</p>
+            <h2 className="mt-2 text-xl font-bold text-ink">Build your career profile</h2>
+            <p className="mt-2 text-sm text-muted">
+              Track your applications, generate tailored CVs, practice interviews, and get AI-powered job matching — free for every candidate.
+            </p>
+            <div className="mt-5 flex flex-wrap gap-3">
+              <Link
+                href="/career/register"
+                className="inline-flex rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark"
+              >
+                Create career profile
+              </Link>
+              <Link
+                href="/impact"
+                className="inline-flex rounded-lg border border-line px-4 py-2 text-sm font-semibold text-ink hover:bg-surface"
+              >
+                See our impact →
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

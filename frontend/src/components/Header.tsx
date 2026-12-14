@@ -16,9 +16,11 @@ const NAV_LINKS = [
   { href: '/jobs',            label: 'Browse Jobs'    },
   { href: '/categories',      label: 'Categories'     },
   { href: '/locations',       label: 'Locations'      },
+  { href: '/candidates',      label: 'Talent'         },
   { href: '/career/register', label: 'Career profile' },
+  { href: '/employer/login',  label: 'Post jobs'      },
+  { href: '/impact',          label: 'Impact'         },
   { href: '/about',           label: 'About'          },
-  { href: '/contact',         label: 'Contact'        },
 ];
 
 export function Header({ platformName = 'Waliin Jobs' }: HeaderProps) {

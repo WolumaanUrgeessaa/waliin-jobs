@@ -55,6 +55,9 @@ export function Footer({ general }: { general?: GeneralSettings }) {
               ['/jobs', 'Browse jobs'],
               ['/categories', 'Job categories'],
               ['/locations', 'Locations'],
+              ['/candidates', 'Talent directory'],
+              ['/career/register', 'Career profile'],
+              ['/employer/login', 'Employer portal'],
               ['/impact', 'Waliin Impact'],
               ['/contact', 'Contact & corrections'],
             ].map(([href, label]) => (

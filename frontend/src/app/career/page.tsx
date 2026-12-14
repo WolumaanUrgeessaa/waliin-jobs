@@ -457,6 +457,9 @@ function CareerWorkspaceContent() {
 
       <nav aria-label="Career workspace sections" className="sticky top-0 z-10 mt-4 flex gap-2 overflow-x-auto border-b border-line bg-white py-2 text-sm">
         {[['profile', 'Profile'], ['portfolio', 'Portfolio'], ['interests', 'Career interests'], ['cv-builder', 'CV builder'], ['application-letters', 'Application letters'], ['job-matching', 'Job matching']].map(([id, label]) => <a key={id} href={`#${id}`} className="shrink-0 rounded px-3 py-2 font-semibold text-brand hover:bg-surface">{label}</a>)}
+        <Link href="/career/applications" className="shrink-0 rounded px-3 py-2 font-semibold text-brand hover:bg-surface">My applications</Link>
+        <Link href="/career/analytics" className="shrink-0 rounded px-3 py-2 font-semibold text-brand hover:bg-surface">Application insights</Link>
+        <Link href="/career/notifications" className="shrink-0 rounded px-3 py-2 font-semibold text-brand hover:bg-surface">Notifications</Link>
         <Link href="/career/premium" className="shrink-0 rounded px-3 py-2 font-semibold text-brand hover:bg-surface">Premium career hub</Link>
         <Link href="/career/interview-coach" className="shrink-0 rounded px-3 py-2 font-semibold text-brand hover:bg-surface">AI Interview Coach</Link>
         <Link href="/career/visibility" className="shrink-0 rounded px-3 py-2 font-semibold text-brand hover:bg-surface">Profile visibility</Link>
